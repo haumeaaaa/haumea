@@ -44,6 +44,7 @@ haumea/
     ├── Views/
     └── engine/
         ├── compat.py
+        ├── hostvm.py
         ├── hiiaka.py
         ├── inject.py
         ├── kuiper.py
@@ -79,7 +80,8 @@ Pastas geradas (`bin/`, `obj/`, `publish/`, `__pycache__/`) e arquivos locais (`
 | `kuiper.py` | Leitura de memória do processo e resolução do DataModel. |
 | `luau_codec.py` | Compilação de Luau para bytecode usando `tools/luau-compile.exe`. |
 | `ringer.py` | Assinatura e empacotamento do bytecode. |
-| `compat.py` | Resolve chamadas de executor no host (`HttpGet`, `request`, `loadstring`, etc.) antes da compilação. |
+| `compat.py` | Resolve chamadas de executor no host (`HttpGet`, `request`, `loadstring`, etc.) antes da compilação; quando o payload só existe em runtime, delega ao `hostvm.py`. |
+| `hostvm.py` | Executa o script em um sandbox Luau no host (`tools/luau.exe`), intercepta HTTP/`loadstring` e captura o payload final autocontido para o `compat.py`. |
 
 O engine usa `ctypes.WinDLL`, `luau-compile.exe` e a extensão `vendor/blake3/blake3.cp315-win_amd64.pyd`. Por isso ele exige **Windows x64 com Python 3.15 x64** e não roda em Linux.
 

@@ -220,7 +220,8 @@ public static class EngineRunner
         {
             var t = timeoutSeconds.ToString("0.###", CultureInfo.InvariantCulture);
             var args = new[] { "hiiaka.py", "--pid", pid.ToString(CultureInfo.InvariantCulture), "--script-file", scriptPath, "--timeout", t };
-            var hardLimitMs = (int)((Math.Max(1.0, timeoutSeconds) + 28.0) * 1000);
+            // Host-side compat may run the Luau resolver (budget ~55s) before injecting.
+            var hardLimitMs = (int)((Math.Max(1.0, timeoutSeconds) + 100.0) * 1000);
             var run = await RunPythonAsync(python, args, hardLimitMs, ct);
             return ParseLaunch(run);
         }

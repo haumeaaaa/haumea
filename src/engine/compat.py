@@ -2,7 +2,9 @@
 # the Luau compiler sees the script. Injected scripts run inside Roblox's own
 # sandbox where game:HttpGet and friends do not exist, so literal (or statically
 # resolvable) HTTP calls are fetched here on the host and inlined as Lua values.
+import gzip
 import hashlib
+import os
 import re
 import urllib.error
 import urllib.request
@@ -14,6 +16,9 @@ UA_FALLBACK = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
                "(KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36")
 MAX_BYTES = 8 * 1024 * 1024
 FETCH_TIMEOUT = 12.0
+# Script CDNs reset connections fairly often; each Roblox profile gets several
+# attempts before falling back to the next one.
+RETRY_ATTEMPTS = 4
 
 
 class Tok:
@@ -200,6 +205,9 @@ class FetchError(Exception):
     pass
 
 
+_FETCH_MEMO = {}
+
+
 def http_fetch(url, method="GET", headers=None, body=None, timeout=FETCH_TIMEOUT):
     if not isinstance(url, str) or not url:
         raise FetchError("empty URL")
@@ -207,6 +215,23 @@ def http_fetch(url, method="GET", headers=None, body=None, timeout=FETCH_TIMEOUT
     if not (low.startswith("http://") or low.startswith("https://")):
         raise FetchError("unsupported URL scheme")
     url = url.replace(" ", "%20")
+    hkey = tuple(sorted((str(k), str(v)) for k, v in (headers or {}).items() if v is not None))
+    mkey = ((method or "GET").upper(), url, body if isinstance(body, str) else None, hkey)
+    if mkey in _FETCH_MEMO:
+        kind, val = _FETCH_MEMO[mkey]
+        if kind == "ok":
+            return val
+        raise FetchError(val)
+    try:
+        resp = _http_fetch_raw(url, method=method, headers=headers, body=body, timeout=timeout)
+    except FetchError as ex:
+        _FETCH_MEMO[mkey] = ("err", str(ex))
+        raise
+    _FETCH_MEMO[mkey] = ("ok", resp)
+    return resp
+
+
+def _http_fetch_raw(url, method="GET", headers=None, body=None, timeout=FETCH_TIMEOUT):
     custom = {}
     if headers:
         for k, v in headers.items():
@@ -216,7 +241,7 @@ def http_fetch(url, method="GET", headers=None, body=None, timeout=FETCH_TIMEOUT
     if has_ua:
         profiles = [None]
     elif UA:
-        profiles = [UA, UA_FALLBACK]
+        profiles = [UA, UA, UA_FALLBACK]
     else:
         profiles = [UA_FALLBACK]
     import time as _time
@@ -232,21 +257,35 @@ def http_fetch(url, method="GET", headers=None, body=None, timeout=FETCH_TIMEOUT
             hdrs["Accept"] = "*/*"
         if not any(k.lower() == "accept-encoding" for k in custom):
             hdrs["Accept-Encoding"] = "identity"
+        # LuaProtect's CDN answers only when the request carries Roblox client
+        # headers; the second Roblox profile sends the UA without them as well.
+        if pi == 0 and not has_ua and not any(k.lower().startswith("roblox-") for k in custom):
+            hdrs["Roblox-Place-Id"] = "0"
+            hdrs["Roblox-Game-Id"] = "0"
         for k, v in custom.items():
             if ua and not has_ua and k.lower() == "user-agent":
                 continue
+            if ua == UA and k.lower() == "user-agent" and has_ua:
+                continue
             hdrs[k] = v
-        for attempt in range(2):
+        attempts = RETRY_ATTEMPTS if (ua == UA or ua is None) else 2
+        for attempt in range(attempts):
             req = urllib.request.Request(url, data=data, headers=hdrs, method=method)
             try:
                 with urllib.request.urlopen(req, timeout=timeout) as r:
                     content = r.read(MAX_BYTES + 1)
                     if len(content) > MAX_BYTES:
                         raise FetchError("response exceeds %d bytes" % MAX_BYTES)
+                    headers_lc = {str(k).lower(): str(v) for k, v in r.headers.items()}
+                    if headers_lc.get("content-encoding", "").lower() == "gzip" and content[:2] == b"\x1f\x8b":
+                        try:
+                            content = gzip.decompress(content)
+                        except Exception:
+                            pass
                     return {
                         "status": r.status,
                         "reason": str(r.reason or ""),
-                        "headers": {str(k).lower(): str(v) for k, v in r.headers.items()},
+                        "headers": headers_lc,
                         "body": content.decode("utf-8", "replace"),
                     }
             except urllib.error.HTTPError as e:
@@ -260,7 +299,7 @@ def http_fetch(url, method="GET", headers=None, body=None, timeout=FETCH_TIMEOUT
                     "headers": {str(k).lower(): str(v) for k, v in (e.headers or {}).items()},
                     "body": content.decode("utf-8", "replace"),
                 }
-                if e.code in (403, 406, 429, 503) and pi + 1 < len(profiles):
+                if e.code in (403, 406, 429, 500, 502, 503, 504) and pi + 1 < len(profiles):
                     last_resp = resp
                     break
                 return resp
@@ -268,8 +307,8 @@ def http_fetch(url, method="GET", headers=None, body=None, timeout=FETCH_TIMEOUT
                 raise
             except Exception as e:
                 last_exc = e
-                if attempt == 0:
-                    _time.sleep(0.4)
+                if attempt + 1 < attempts:
+                    _time.sleep(0.35 * (attempt + 1))
                     continue
                 break
     if last_resp is not None:
@@ -282,22 +321,46 @@ class _GameSentinel:
         return "GAME"
 
 
+class _RequestSentinel:
+    def __repr__(self):
+        return "REQUEST"
+
+
+class _Multi:
+    __slots__ = ("values",)
+
+    def __init__(self, values):
+        self.values = tuple(values)
+
+
 GAME = _GameSentinel()
+REQUEST = _RequestSentinel()
+MAX_SPEC_BODY = 120000
+_SPEC_TRIGGER = re.compile(
+    r"\bloadstring\b|\bHttpGet\w*\b|\bHttpPost\b|\bhttp_request\b|\bsyn\.request\b"
+    r"|\bhttp\.request\b|\brequest\s*\(|pcall\s*\(\s*game\s*\.")
 
 
 class Rewriter:
-    def __init__(self, source, depth=0):
+    def __init__(self, source, depth=0, func_defs=None, spec_stack=None, track_returns=False):
         self.src = source
         self.depth = depth
+        self.is_root = func_defs is None
         self.toks = tokenize(source)
         self.sig = [t for t in self.toks if t.kind not in ("ws", "comment")]
+        self.fn_depth_at = self._compute_fn_depth()
+        self.func_defs = func_defs if func_defs is not None else self._collect_functions()
+        self.spec_stack = tuple(spec_stack or ())
+        self.track_returns = track_returns
+        self.returns = []
         self.edits = {}          # (start, end) -> replacement
-        self.fetch_cache = {}    # (start, end) -> ("ok", value) | ("err", msg)
+        self.fetch_cache = {}    # (start, end) -> ("ok", value) | ("err", msg) | ("soft", None)
         self.env = {"game": GAME}
         self.notes = []
         self.errors = []
         self.fetches = 0
         self.failed = 0
+        self.soft_urls = set()
         self.unresolved = set()
         self.needs_game_proxy = False
         self.user_defs = self._find_user_defs()
@@ -312,6 +375,236 @@ class Rewriter:
                     and s[i + 1].text == "function" and s[i + 2].kind == "name"):
                 defs.add(s[i + 2].text)
         return defs
+
+    # ---------- script function collection ----------
+
+    def _compute_fn_depth(self):
+        """Nesting depth of `function` blocks per significant token (closures > 0)."""
+        s = self.sig
+        out = [0] * len(s)
+        stack = []
+        fn = 0
+        pending_do = False
+        for i, t in enumerate(s):
+            out[i] = fn
+            if t.kind != "name":
+                continue
+            w = t.text
+            if w in ("for", "while"):
+                stack.append("loop")
+                pending_do = True
+            elif w == "do":
+                if pending_do:
+                    pending_do = False
+                else:
+                    stack.append("do")
+            elif w == "if":
+                stack.append("if")
+            elif w == "function":
+                stack.append("function")
+                fn += 1
+            elif w == "end":
+                if stack:
+                    if stack.pop() == "function":
+                        fn -= 1
+        return out
+
+    def _function_end(self, start_i):
+        """Given sig index of a `function` keyword, return index of its closing `end`."""
+        s = self.sig
+        depth = 1
+        pending_do = False
+        for j in range(start_i + 1, len(s)):
+            t = s[j]
+            if t.kind != "name":
+                continue
+            w = t.text
+            if w in ("for", "while"):
+                depth += 1
+                pending_do = True
+            elif w == "do":
+                if pending_do:
+                    pending_do = False
+                else:
+                    depth += 1
+            elif w in ("if", "function"):
+                depth += 1
+            elif w == "end":
+                depth -= 1
+                if depth == 0:
+                    return j
+        return None
+
+    def _collect_functions(self):
+        """Top-level (non-closure) named functions defined in this chunk."""
+        s = self.sig
+        n = len(s)
+        defs = {}
+        for i, t in enumerate(s):
+            if t.kind != "name" or t.text != "function" or self.fn_depth_at[i] != 0:
+                continue
+            name = None
+            paren = None
+            prev = s[i - 1] if i > 0 else None
+            if i + 2 < n and s[i + 1].kind == "name" and s[i + 2].text == "(":
+                # `function Name(`, `local function Name(`, or `x = function Name(` is not Lua; ok
+                if prev is None or not (prev.kind == "op" and prev.text in (".", ":")):
+                    name = s[i + 1].text
+                    paren = i + 2
+            elif (i + 1 < n and s[i + 1].text == "(" and prev is not None
+                  and prev.kind == "op" and prev.text == "=" and i >= 2
+                  and s[i - 2].kind == "name"
+                  and not (i >= 3 and s[i - 3].kind == "op" and s[i - 3].text in (".", ":"))):
+                name = s[i - 2].text
+                paren = i + 1
+            if not name or paren is None or paren >= n:
+                continue
+            close = self._match(paren)
+            if close is None:
+                continue
+            params = []
+            vararg = False
+            ok = True
+            for k in range(paren + 1, close):
+                tk = s[k]
+                if tk.kind == "name":
+                    params.append(tk.text)
+                elif tk.kind == "op" and tk.text == ",":
+                    continue
+                elif tk.kind == "op" and tk.text == "...":
+                    vararg = True
+                else:
+                    ok = False
+                    break
+            if not ok:
+                continue
+            end_i = self._function_end(i)
+            if end_i is None:
+                continue
+            body = self.src[s[close].end:s[end_i].start]
+            if len(body) > MAX_SPEC_BODY:
+                continue
+            defs[name] = {
+                "params": params,
+                "vararg": vararg,
+                "body": body,
+                "pos": t.start,
+                "interesting": bool(_SPEC_TRIGGER.search(body)),
+            }
+        return defs
+
+    def _merge_meta(self, meta, include_unresolved=True):
+        self.fetches += meta.get("fetches", 0)
+        self.failed += meta.get("failed", 0)
+        self.notes.extend(meta.get("notes", []))
+        self.errors.extend(meta.get("errors", []))
+        if include_unresolved:
+            self.unresolved.update(meta.get("unresolved", []))
+        if meta.get("needs_game_proxy"):
+            self.needs_game_proxy = True
+
+    def _run_script_function(self, name, argvals):
+        """Rewrite a copy of a script function body with literal params bound."""
+        fdef = self.func_defs.get(name)
+        if not fdef or fdef.get("vararg") or name in self.spec_stack:
+            return None
+        stack = self.spec_stack + (name,)
+        child = Rewriter(fdef["body"], depth=self.depth, func_defs=self.func_defs,
+                         spec_stack=stack, track_returns=True)
+        child.env.update(self.env)
+        for p in fdef["params"]:
+            child.env.pop(p, None)
+        for p, v in zip(fdef["params"], argvals):
+            child.env[p] = v
+        try:
+            out, meta = child.run()
+        except Exception:
+            return None
+        self._merge_meta(meta)
+        return out, meta, list(child.returns)
+
+    def _call_argvals(self, open_i, close_i):
+        args = self._split_args(open_i, close_i)
+        vals = []
+        srcs = []
+        for arg in args:
+            if not arg:
+                vals.append(None)
+                srcs.append("nil")
+                continue
+            val, nxt = self.eval_expr(arg[0], arg[-1] + 1)
+            if not isinstance(val, (str, int, float)) or isinstance(val, bool) or nxt != arg[-1] + 1:
+                return None
+            vals.append(val)
+            srcs.append(self.src[self.sig[arg[0]].start:self.sig[arg[-1]].end])
+        return vals, srcs
+
+    def _eval_pcall_closure(self, arg):
+        """Evaluate `pcall(function() ... end)` bodies that fetch a literal URL."""
+        s = self.sig
+        fn_i = arg[0]
+        end_i = self._function_end(fn_i)
+        if end_i is None or s[fn_i + 1].text != "(":
+            return None
+        pclose = self._match(fn_i + 1)
+        if pclose is None or s[pclose + 1].text == ".":
+            return None
+        if any(s[k].kind == "name" for k in range(fn_i + 2, pclose)):
+            return None
+        body = self.src[s[pclose].end:s[end_i].start]
+        child = Rewriter(body, depth=self.depth, func_defs=self.func_defs,
+                         spec_stack=self.spec_stack, track_returns=True)
+        child.env.update(self.env)
+        try:
+            _out, meta = child.run()
+        except Exception:
+            return None
+        self._merge_meta(meta, include_unresolved=False)
+        if child.returns:
+            return (True, child.returns[-1])
+        if meta.get("errors"):
+            return (False, meta["errors"][-1])
+        return None
+
+    def _specialize_call(self, name, open_i, close_i):
+        if name in self.spec_stack or len(self.spec_stack) >= 8:
+            return None
+        fdef = self.func_defs.get(name)
+        if not fdef or fdef.get("vararg") or not fdef.get("interesting"):
+            return None
+        if self.is_root and self.sig[open_i - 1].start < fdef["pos"]:
+            return None
+        got = self._call_argvals(open_i, close_i)
+        if got is None:
+            return None
+        vals, srcs = got
+        res = self._run_script_function(name, vals)
+        if res is None:
+            return None
+        out, _meta, _returns = res
+        params_src = ", ".join(fdef["params"])
+        return "(function(" + params_src + ")\n" + out + "\nend)(" + ", ".join(srcs) + ")"
+
+    def _eval_script_call(self, name, open_i, close_i):
+        if self.depth > 4 or name in self.spec_stack:
+            return None
+        fdef = self.func_defs.get(name)
+        if not fdef or fdef.get("vararg"):
+            return None
+        if self.is_root and self.sig[open_i - 1].start < fdef["pos"]:
+            return None
+        got = self._call_argvals(open_i, close_i)
+        if got is None:
+            return None
+        vals, _srcs = got
+        res = self._run_script_function(name, vals)
+        if res is None:
+            return None
+        _out, _meta, returns = res
+        for val in reversed(returns):
+            if isinstance(val, str):
+                return val
+        return None
 
     # ---------- token helpers ----------
 
@@ -362,7 +655,7 @@ class Rewriter:
         if i == 0:
             return True
         prev = self.sig[i - 1]
-        if prev.kind == "op" and prev.text == ";":
+        if prev.kind == "op" and prev.text in (";", ")", "}", "]"):
             return True
         if prev.kind == "name" and prev.text in ("then", "do", "else", "end", "repeat"):
             return True
@@ -422,6 +715,47 @@ class Rewriter:
             return False
         return prev.kind in ("number", "string")
 
+    def _stmt_expr_end(self, j, hard_limit):
+        """Index right after a simple expression: stops at top-level comma, ; or newline."""
+        depth = 0
+        k = j
+        while k < hard_limit:
+            t = self.sig[k]
+            if t.kind == "op" and t.text in ("(", "{", "["):
+                depth += 1
+            elif t.kind == "op" and t.text in (")", "}", "]"):
+                if depth == 0:
+                    break
+                depth -= 1
+            if depth == 0:
+                if t.kind == "op" and t.text in (",", ";"):
+                    break
+                if k > j and self._newline_before(k):
+                    prev = self.sig[k - 1]
+                    cont_prev = (prev.kind == "op" and prev.text not in (")", "]", "}"))
+                    cont_prev = cont_prev or (prev.kind == "name" and prev.text in ("and", "or", "not"))
+                    cont_next = (t.kind == "op" and t.text in ("..", "+", "-", "*", "/", "%", "^",
+                                                               "==", "~=", "<", ">", "<=", ">=", "&", "|"))
+                    cont_next = cont_next or (t.kind == "name" and t.text in ("and", "or"))
+                    if not cont_prev and not cont_next:
+                        break
+            k += 1
+        return k
+
+    def _rhs_alias(self, j, hard_limit):
+        """Detect request/http_request aliases like `local req = request`."""
+        end = self._stmt_expr_end(j, hard_limit)
+        last = end - 1
+        if last < j or self.sig[last].kind != "name":
+            return None
+        name = self.sig[last].text
+        if last - 2 >= j and self.sig[last - 1].text == "." and self.sig[last - 2].kind == "name":
+            chain = self.sig[last - 2].text + "." + name
+            return REQUEST if chain in ("syn.request", "http.request") else None
+        if name in ("request", "http_request") or self.env.get(name) is REQUEST:
+            return REQUEST
+        return None
+
     # ---------- expression evaluator ----------
 
     def eval_expr(self, i, limit=None):
@@ -433,7 +767,14 @@ class Rewriter:
         while True:
             val, j2 = self._eval_operand(j, limit)
             if val is None:
-                return None, j2
+                # `unknown or <fallback>`: globals that are nil at runtime, such as
+                # `(_ca920af6193 or "")` cache-busters in loader URLs.
+                if j2 < limit and self.sig[j2].kind == "name" and self.sig[j2].text == "or":
+                    val, j2 = self._eval_operand(j2 + 1, limit)
+                    if val is None:
+                        return None, j2
+                else:
+                    return None, j2
             parts.append(val)
             if j2 < limit and self.sig[j2].kind == "op" and self.sig[j2].text == "..":
                 if not isinstance(parts[0], str):
@@ -444,10 +785,10 @@ class Rewriter:
         if not parts:
             return None, j
         if len(parts) == 1:
-            return parts[0], j
+            return parts[0], j2
         if all(isinstance(p, str) for p in parts):
-            return "".join(parts), j
-        return None, j
+            return "".join(parts), j2
+        return None, j2
 
     def _eval_operand(self, j, limit):
         if j >= limit:
@@ -457,6 +798,11 @@ class Rewriter:
             return decode_lua_string(t.text), j + 1
         if t.kind == "number":
             return t.text, j + 1
+        if t.kind == "op" and t.text == "{":
+            tbl, nxt = self._parse_table(j)
+            if tbl is None:
+                return None, j + 1
+            return tbl, nxt
         if t.kind == "op" and t.text == "(":
             c = self._match(j)
             if c is None or c >= limit:
@@ -474,16 +820,43 @@ class Rewriter:
             c = self._match(j + 1)
             if c is None or c >= limit:
                 return None, j + 1
+            # A function defined in this chunk shadows executor globals such as HttpGet.
+            if name in self.func_defs and self._prev_not_method(j):
+                val = self._eval_script_call(name, j + 1, c)
+                if val is not None:
+                    return val, c + 1
+                return None, c + 1
             if name in ("HttpGet", "HttpGetAsync") and name not in self.user_defs and self._prev_not_method(j):
                 return self._handle_http_get(j, j + 1, c, False), c + 1
             if name == "HttpPost" and name not in self.user_defs and self._prev_not_method(j):
                 return self._handle_http_post(j, j + 1, c, False), c + 1
-            if name in ("request", "http_request") and name not in self.user_defs and self._prev_not_method(j):
+            if (name in ("request", "http_request") or self.env.get(name) is REQUEST) \
+                    and name not in self.user_defs and self._prev_not_method(j):
                 return self._handle_request(j, j + 1, c, name), c + 1
+            if name == "pcall" and name not in self.user_defs and self._prev_not_method(j):
+                args = self._split_args(j + 1, c)
+                if args and len(args[0]) == 3:
+                    a0 = args[0]
+                    if (self.env.get(self.sig[a0[0]].text) is GAME and self.sig[a0[1]].text == "."
+                            and self.sig[a0[2]].text in ("HttpGet", "HttpGetAsync", "HttpPost")):
+                        method = self.sig[a0[2]].text
+                        url_idx = 2 if (len(args) > 2 and self._arg_is_game(args[1])) else 1
+                        body_idx = (url_idx + 1) if method == "HttpPost" else None
+                        kind, value = self._pcall_http_result(j, j + 1, c, method, url_idx, body_idx)
+                        if kind == "ok":
+                            return _Multi((True, value)), c + 1
+                        if kind == "err":
+                            return _Multi((False, value)), c + 1
+                        return None, c + 1
+                if args and self.sig[args[0][0]].text == "function":
+                    got = self._eval_pcall_closure(args[0])
+                    if got is not None:
+                        return _Multi(got), c + 1
+                return None, c + 1
             if name == "tostring":
                 val, nx = self.eval_expr(j + 2, c)
-                if isinstance(val, str) and nx == c:
-                    return val, c + 1
+                if isinstance(val, (str, int, float)) and nx == c:
+                    return str(val), c + 1
                 return None, c + 1
         if (name in ("syn", "http") and j + 3 < limit and self.sig[j + 1].text == "."
                 and self.sig[j + 2].text == "request" and self.sig[j + 3].text == "("):
@@ -533,7 +906,28 @@ class Rewriter:
 
     # ---------- compat handlers ----------
 
+    def _is_stmt_position(self, i):
+        """True when sig[i] starts a statement, i.e. its expression value is discarded."""
+        if i == 0:
+            return True
+        prev = self.sig[i - 1]
+        if prev.kind == "op":
+            if prev.text in (";", ")", "}", "]"):
+                return True
+            return False
+        if prev.kind == "name":
+            if prev.text in ("then", "do", "else", "end", "repeat"):
+                return True
+            if prev.text in ("and", "or", "not", "return", "local", "function",
+                             "if", "elseif", "while", "for", "until", "in"):
+                return False
+        return self._newline_before(i)
+
     def _record_edit(self, start_i, close_i, replacement):
+        # A bare string / table / function literal is not a Lua statement, so a
+        # rewritten standalone call (`request{...}`) gets a harmless local.
+        if self._is_stmt_position(start_i) and replacement.lstrip()[:1] in ('"', "'", "[", "{", "("):
+            replacement = "local _ = " + replacement
         self.edits[(self.sig[start_i].start, self.sig[close_i].end)] = replacement
 
     def _mark_unresolved(self, is_method, what):
@@ -541,6 +935,47 @@ class Rewriter:
             self.needs_game_proxy = True
         else:
             self.unresolved.add(what)
+
+    def _eval_url_prefix(self, i, limit):
+        """Leading static part of an URL concat whose tail is dynamic.
+
+        `"https://host/loader?fresh=1" .. "&nonce=" .. nonce` yields
+        `https://host/loader?fresh=1`; trailing `&name=` fragments are trimmed.
+        """
+        parts = []
+        j = i
+        while j < limit:
+            val, j2 = self._eval_operand(j, limit)
+            if val is None and j2 < limit and self.sig[j2].kind == "name" and self.sig[j2].text == "or":
+                val, j2 = self._eval_operand(j2 + 1, limit)
+            if not isinstance(val, str):
+                break
+            parts.append(val)
+            j = j2
+            if j < limit and self.sig[j].kind == "op" and self.sig[j].text == "..":
+                j += 1
+                continue
+            break
+        if not parts:
+            return None
+        url = "".join(parts)
+        if not (url.startswith("http://") or url.startswith("https://")):
+            return None
+        url = re.sub(r"[?&][A-Za-z0-9_%.-]*=$", "", url)
+        return url
+
+    def _resolve_url(self, arg, soft_allowed=True):
+        start = arg[0]
+        limit = arg[-1] + 1
+        url, _ = self.eval_expr(start, limit)
+        if isinstance(url, str):
+            return url, False
+        if soft_allowed:
+            prefix = self._eval_url_prefix(start, limit)
+            if prefix:
+                self.soft_urls.add(prefix)
+                return prefix, True
+        return None, False
 
     def _handle_http_get(self, start_i, paren_i, close_i, is_method, url_index=0):
         key = (self.sig[start_i].start, self.sig[close_i].end)
@@ -551,11 +986,12 @@ class Rewriter:
         if len(args) <= url_index or not args[url_index]:
             self._mark_unresolved(is_method, "HttpGet")
             return None
-        url, _ = self.eval_expr(args[url_index][0], args[url_index][-1] + 1)
+        url, soft = self._resolve_url(args[url_index])
         if not isinstance(url, str):
             self._mark_unresolved(is_method, "HttpGet")
             return None
-        return self._do_fetch(key, start_i, close_i, url, "GET", None, None, True)
+        return self._do_fetch(key, start_i, close_i, url, "GET", None, None, True,
+                              soft=soft, is_method=is_method, what="HttpGet")
 
     def _handle_http_post(self, start_i, paren_i, close_i, is_method, url_index=0, body_index=1):
         key = (self.sig[start_i].start, self.sig[close_i].end)
@@ -566,7 +1002,7 @@ class Rewriter:
         if len(args) <= url_index or not args[url_index]:
             self._mark_unresolved(is_method, "HttpPost")
             return None
-        url, _ = self.eval_expr(args[url_index][0], args[url_index][-1] + 1)
+        url, soft = self._resolve_url(args[url_index])
         body = None
         if len(args) > body_index and args[body_index]:
             bval, _ = self.eval_expr(args[body_index][0], args[body_index][-1] + 1)
@@ -578,7 +1014,8 @@ class Rewriter:
         headers = None
         if isinstance(body, str) and body.lstrip()[:1] in ("{", "["):
             headers = {"Content-Type": "application/json"}
-        return self._do_fetch(key, start_i, close_i, url, "POST", headers, body, True)
+        return self._do_fetch(key, start_i, close_i, url, "POST", headers, body, True,
+                              soft=soft, is_method=is_method, what="HttpPost")
 
     def _arg_is_game(self, arg):
         if len(arg) != 1:
@@ -586,14 +1023,20 @@ class Rewriter:
         tok = self.sig[arg[0]]
         return tok.kind == "name" and self.env.get(tok.text) is GAME
 
-    def _handle_pcall_http(self, start_i, paren_i, close_i, method_name, url_index, body_index=None):
-        """Resolve pcall(game.HttpGet, game, url) / pcall(game.HttpPost, game, url, body)."""
+    def _pcall_http_result(self, start_i, paren_i, close_i, method_name, url_index, body_index=None):
+        """Fetch for `pcall(game.HttpGet, game, url)`; returns (kind, value)."""
+        key = (self.sig[start_i].start, self.sig[close_i].end)
+        if key in self.fetch_cache:
+            kind, val = self.fetch_cache[key]
+            return kind, val
         args = self._split_args(paren_i, close_i)
         if len(args) <= url_index or not args[url_index]:
-            return False
-        url, _ = self.eval_expr(args[url_index][0], args[url_index][-1] + 1)
+            self._mark_unresolved(False, method_name)
+            return "soft", None
+        url, soft = self._resolve_url(args[url_index])
         if not isinstance(url, str):
-            return False
+            self._mark_unresolved(False, method_name)
+            return "soft", None
         method = "POST" if method_name == "HttpPost" else "GET"
         body = None
         if method == "POST" and body_index is not None and len(args) > body_index and args[body_index]:
@@ -603,23 +1046,42 @@ class Rewriter:
         try:
             resp = http_fetch(url, method=method, headers=None, body=body)
         except FetchError as ex:
+            if soft:
+                self._mark_unresolved(False, method_name)
+                self.fetch_cache[key] = ("soft", None)
+                return "soft", None
             self.failed += 1
             msg = "%s(%s) failed: %s" % (method, url, ex)
             self.errors.append(msg)
-            self._record_edit(start_i, close_i, "(function() return false, %s end)()" % lua_quote(msg))
             self.notes.append("ERR " + msg)
-            return True
+            self.fetch_cache[key] = ("err", msg)
+            return "err", msg
         if resp["status"] >= 400:
+            if soft:
+                self._mark_unresolved(False, method_name)
+                self.fetch_cache[key] = ("soft", None)
+                return "soft", None
             self.failed += 1
             msg = "%s(%s) failed: HTTP %d" % (method, url, resp["status"])
             self.errors.append(msg)
-            self._record_edit(start_i, close_i, "(function() return false, %s end)()" % lua_quote(msg))
             self.notes.append("ERR " + msg)
-            return True
+            self.fetch_cache[key] = ("err", msg)
+            return "err", msg
         self.fetches += 1
-        self._record_edit(start_i, close_i, "(function() return true, %s end)()" % lua_string(resp["body"]))
         self.notes.append("%s %s -> %d (%d bytes)" % (method, url, resp["status"], len(resp["body"])))
-        return True
+        self.fetch_cache[key] = ("ok", resp["body"])
+        return "ok", resp["body"]
+
+    def _handle_pcall_http(self, start_i, paren_i, close_i, method_name, url_index, body_index=None):
+        """Resolve pcall(game.HttpGet, game, url) / pcall(game.HttpPost, game, url, body)."""
+        kind, value = self._pcall_http_result(start_i, paren_i, close_i, method_name, url_index, body_index)
+        if kind == "ok":
+            self._record_edit(start_i, close_i, "(function() return true, %s end)()" % lua_string(value))
+            return True
+        if kind == "err":
+            self._record_edit(start_i, close_i, "(function() return false, %s end)()" % lua_quote(value))
+            return True
+        return False
 
     def _parse_table(self, idx_a):
         """Parse a Lua table constructor at sig index idx_a (must be '{')."""
@@ -664,6 +1126,11 @@ class Rewriter:
                     j += 1
                     continue
                 val, _ = self.eval_expr(j, k)
+                if val is None:
+                    prefix = self._eval_url_prefix(j, k)
+                    if prefix:
+                        self.soft_urls.add(prefix)
+                        val = prefix
                 j = k
             if key is not None:
                 out[key] = val
@@ -707,15 +1174,22 @@ class Rewriter:
                 for hk, hvv in hv.items():
                     if isinstance(hvv, str):
                         headers[str(hk)] = hvv
+        soft = url in self.soft_urls
         try:
             resp = http_fetch(url, method=method, headers=headers, body=body)
         except FetchError as ex:
+            if soft:
+                self._mark_unresolved(False, call_name)
+                return None
             self.failed += 1
             msg = "%s(%s) failed: %s" % (call_name, url, ex)
             self.fetch_cache[key] = ("err", msg)
             self.errors.append(msg)
             self._record_edit(start_i, close_i, "__haumea_raise(%s)" % lua_quote(msg))
             self.notes.append("ERR " + msg)
+            return None
+        if soft and resp["status"] >= 400:
+            self._mark_unresolved(False, call_name)
             return None
         self.fetches += 1
         result = {
@@ -738,10 +1212,14 @@ class Rewriter:
                    "true" if result["Success"] else "false", hdrs,
                    lua_string(result["Body"])))
 
-    def _do_fetch(self, key, start_i, close_i, url, method, headers, body, raise_on_status):
+    def _do_fetch(self, key, start_i, close_i, url, method, headers, body, raise_on_status,
+                  soft=False, is_method=False, what="HttpGet"):
         try:
             resp = http_fetch(url, method=method, headers=headers, body=body)
         except FetchError as ex:
+            if soft:
+                self._mark_unresolved(is_method, what)
+                return None
             self.failed += 1
             msg = "%s(%s) failed: %s" % (method, url, ex)
             self.fetch_cache[key] = ("err", msg)
@@ -750,6 +1228,9 @@ class Rewriter:
             self.notes.append("ERR " + msg)
             return None
         if raise_on_status and resp["status"] >= 400:
+            if soft:
+                self._mark_unresolved(is_method, what)
+                return None
             self.failed += 1
             msg = "%s(%s) failed: HTTP %d" % (method, url, resp["status"])
             self.fetch_cache[key] = ("err", msg)
@@ -784,11 +1265,34 @@ class Rewriter:
                 self.needs_game_proxy = True
             code = inner
         self.notes.append("loadstring inlined (%d bytes)" % len(code))
-        prefix = ";" if self._needs_semi(start_i) else ""
         # Lua loadstring chunks are vararg functions: `...` at chunk top level is legal.
-        self._record_edit(start_i, close_i, prefix + "(function(...)\n" + code + "\nend)")
+        body = "(function(...)\n" + code + "\nend)"
+        if self._is_stmt_position(start_i):
+            replacement = "local _ = " + body
+        else:
+            replacement = (";" if self._needs_semi(start_i) else "") + body
+        self._record_edit(start_i, close_i, replacement)
 
     # ---------- scanner ----------
+
+    def _bind_env(self, name, val):
+        if isinstance(val, (str, dict, int, float)) or val is GAME or val is REQUEST:
+            self.env[name] = val
+        else:
+            self.env.pop(name, None)
+
+    def _eval_rhs(self, j, n):
+        if j >= n:
+            return None, j
+        alias = self._rhs_alias(j, n)
+        if alias is not None:
+            return alias, self._stmt_expr_end(j, n)
+        tok = self.sig[j]
+        tok2 = self.sig[j + 1] if j + 1 < n else None
+        if (tok.kind == "name" and self.env.get(tok.text) is GAME
+                and (tok2 is None or not (tok2.kind == "op" and tok2.text in (".", ":", "(", "[")))):
+            return GAME, j + 1
+        return self.eval_expr(j, n)
 
     def _track_local(self, i):
         s = self.sig
@@ -806,27 +1310,27 @@ class Rewriter:
             break
         if j < n and s[j].text == "=":
             j += 1
-            for nm in names:
-                val = None
-                nxt = j
-                tok = s[j] if j < n else None
-                tok2 = s[j + 1] if j + 1 < n else None
-                if (tok is not None and tok.kind == "name" and self.env.get(tok.text) is GAME
-                        and (tok2 is None or not (tok2.kind == "op" and tok2.text in (".", ":", "(", "[")))):
-                    val, nxt = GAME, j + 1
+            k = 0
+            while k < len(names):
+                val, nxt = self._eval_rhs(j, n)
+                if isinstance(val, _Multi):
+                    for m, v in enumerate(val.values):
+                        if k + m < len(names):
+                            self._bind_env(names[k + m], v)
+                    k += max(1, len(val.values))
                 else:
-                    val, nxt = self.eval_expr(j, n)
-                if isinstance(val, str) or val is GAME:
-                    self.env[nm] = val
-                else:
-                    self.env.pop(nm, None)
+                    self._bind_env(names[k], val)
+                    k += 1
                 if nxt <= j:
                     break
                 j = nxt
-                if j < n and s[j].text == ",":
+                if k < len(names) and j < n and s[j].text == ",":
                     j += 1
                     continue
                 break
+            while k < len(names):
+                self.env.pop(names[k], None)
+                k += 1
         else:
             for nm in names:
                 self.env.pop(nm, None)
@@ -846,26 +1350,32 @@ class Rewriter:
                 i += 1
                 continue
 
+            if t.text == "return" and self.track_returns and self.fn_depth_at[i] == 0 and i + 1 < n:
+                val, _nx = self.eval_expr(i + 1, n)
+                if isinstance(val, str):
+                    self.returns.append(val)
+
             prev = s[i - 1] if i > 0 else None
             nxt = s[i + 1] if i + 1 < n else None
             nxt2 = s[i + 2] if i + 2 < n else None
             prev_dot = prev is not None and prev.kind == "op" and prev.text in (".", ":")
             prev_fn = prev is not None and prev.kind == "name" and prev.text == "function"
 
+            # call to a script-defined wrapper with literal args: inline a specialized copy
+            if (t.text in self.func_defs and not prev_dot and not prev_fn
+                    and nxt is not None and nxt.text == "(" and t.text not in self.spec_stack):
+                c = self._match(i + 1)
+                if c is not None:
+                    rep = self._specialize_call(t.text, i + 1, c)
+                    if rep is not None:
+                        self._record_edit(i, c, rep)
+                        i = c + 1
+                        continue
+
             # plain assignment at statement level: env tracking / game alias
             if nxt is not None and nxt.kind == "op" and nxt.text == "=" and self._stmt_start(i):
-                if i + 2 < n and s[i + 2].kind == "name" and self.env.get(s[i + 2].text) is GAME:
-                    after = s[i + 3] if i + 3 < n else None
-                    if after is None or not (after.kind == "op" and after.text in (".", ":", "(", "[")) or after.kind == "ws":
-                        if after is None or self._newline_before(i + 3) or after.text == ";":
-                            self.env[t.text] = GAME
-                            i += 1
-                            continue
-                val, _ = self.eval_expr(i + 2, n)
-                if isinstance(val, str) or val is GAME:
-                    self.env[t.text] = val
-                else:
-                    self.env.pop(t.text, None)
+                val, _nxt = self._eval_rhs(i + 2, n)
+                self._bind_env(t.text, val)
 
             # loadstring(...)
             if (t.text == "loadstring" and not prev_dot and not prev_fn and nxt is not None
@@ -878,7 +1388,8 @@ class Rewriter:
 
             # pcall(game.HttpGet, game, url) / pcall(game.HttpGetAsync, game, url)
             if (t.text == "pcall" and not prev_dot and not prev_fn and nxt is not None
-                    and nxt.text == "(" and "pcall" not in self.user_defs):
+                    and nxt.text == "(" and "pcall" not in self.user_defs
+                    and "pcall" not in self.func_defs):
                 c = self._match(i + 1)
                 if c is not None:
                     args = self._split_args(i + 1, c)
@@ -893,10 +1404,19 @@ class Rewriter:
                                 i = c + 1
                                 continue
 
+            # aliased request/http_request call, e.g. `local req = request; req({...})`
+            if (self.env.get(t.text) is REQUEST and not prev_dot and not prev_fn
+                    and nxt is not None and nxt.text == "(" and t.text not in self.user_defs):
+                c = self._match(i + 1)
+                if c is not None:
+                    self._handle_request(i, i + 1, c, t.text)
+                    i = c + 1
+                    continue
+
             # global HttpGet / HttpGetAsync / HttpPost / request / http_request
             if (t.text in ("HttpGet", "HttpGetAsync", "HttpPost", "request", "http_request")
                     and not prev_dot and not prev_fn and nxt is not None and nxt.text == "("
-                    and t.text not in self.user_defs):
+                    and t.text not in self.user_defs and t.text not in self.func_defs):
                 c = self._match(i + 1)
                 if c is not None:
                     if t.text in ("HttpGet", "HttpGetAsync"):
@@ -1050,9 +1570,82 @@ def _luaprotect_preprocess(source):
     }
 
 
+_HOSTVM_BUDGET = 55.0
+_DYNAMIC_MARKERS = (
+    "game:HttpGet", "game.HttpGet", "HttpGet(", "HttpPost(", "request(",
+    "http_request", "syn.request", "loadstring(",
+)
+
+
+def _needs_hostvm(out, meta):
+    if meta.get("unresolved") or meta.get("failed"):
+        return True
+    return any(m in out for m in _DYNAMIC_MARKERS)
+
+
+def _payload_inlined(payload, out):
+    """True when the static rewrite already inlined this payload as executed code.
+
+    Checking for the bare text is not enough: a loader can keep the real hub as an
+    unprocessed string literal while executing a different (stale/offline) chunk.
+    Loadstring inlining always wraps the processed payload in `(function(...)`.
+    """
+    if not payload or len(payload) > len(out):
+        return False
+    probe = payload[:600]
+    return bool(probe) and ("(function(...)\n" + probe) in out
+
+
+def _preprocess_with_hostvm(source, out, meta, depth):
+    """Run the host Luau sandbox to discover payloads that only exist at runtime."""
+    if os.environ.get("HAUMEA_NO_HOSTVM") == "1":
+        return out, meta
+    try:
+        import hostvm
+        if not hostvm.available():
+            return out, meta
+        res = hostvm.resolve(source, budget=_HOSTVM_BUDGET)
+    except Exception as ex:
+        meta["notes"].append("hostvm skipped: %s" % str(ex)[:180])
+        return out, meta
+    meta["notes"].append(
+        "hostvm rounds=%s reqs=%s ls=%s result=%s" % (
+            res.get("rounds"), res.get("requests"), res.get("loadstrings"),
+            str(res.get("result"))[:120]))
+    cand = res.get("source")
+    if not cand:
+        return out, meta
+    try:
+        c_out, c_meta = preprocess(cand, depth=depth + 1)
+    except Exception as ex:
+        meta["notes"].append("hostvm payload preprocess failed: %s" % str(ex)[:180])
+        return out, meta
+    sha = hashlib.sha256(cand.encode("utf-8", "replace")).hexdigest()
+    if _payload_inlined(c_out, out):
+        meta["notes"].append("hostvm payload already inlined (%d bytes, sha256 %s, chunk #%s)" % (
+            len(cand), sha[:16], res.get("index")))
+        return out, meta
+    merged = dict(c_meta)
+    merged["fetches"] = meta.get("fetches", 0) + c_meta.get("fetches", 0)
+    merged["failed"] = meta.get("failed", 0) + c_meta.get("failed", 0)
+    merged["errors"] = list(meta.get("errors", [])) + list(c_meta.get("errors", []))
+    merged["notes"] = (
+        ["hostvm payload inlined (%d bytes, sha256 %s, chunk #%s)" % (
+            len(cand), sha[:16], res.get("index"))]
+        + list(c_meta.get("notes", []))
+    )
+    merged["hostvm"] = True
+    return c_out, merged
+
+
 def preprocess(source, depth=0):
+    if depth == 0:
+        _FETCH_MEMO.clear()
     lp = _luaprotect_preprocess(source)
     if lp is not None:
         return lp
-    return Rewriter(source, depth=depth).run()
+    out, meta = Rewriter(source, depth=depth).run()
+    if depth == 0 and _needs_hostvm(out, meta):
+        out, meta = _preprocess_with_hostvm(source, out, meta, depth)
+    return out, meta
 
