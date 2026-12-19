@@ -18,7 +18,7 @@ import urllib.request
 UA = "Roblox/WinInet"
 UA_FALLBACK = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
                "(KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36")
-MAX_BYTES = 8 * 1024 * 1024
+MAX_BYTES = 32 * 1024 * 1024
 FETCH_TIMEOUT = 12.0
 # Script CDNs reset connections fairly often; each Roblox profile gets several
 # attempts before falling back to the next one.
