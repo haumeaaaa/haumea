@@ -47,8 +47,6 @@ public partial class MainWindow : Window
         public bool Started { get; set; }
     }
 
-    private sealed record StarShape(FrameworkElement Element, double U, double V);
-
     private readonly HaumeaSettings _settings;
     private readonly ObservableCollection<TelemetryEntry> _telemetry = new();
     private readonly ObservableCollection<ScriptTab> _tabs = new();
@@ -59,7 +57,6 @@ public partial class MainWindow : Window
     private readonly DispatcherTimer _licenseTimer = new() { Interval = TimeSpan.FromSeconds(15) };
     private readonly DispatcherTimer _autoTimer = new() { Interval = TimeSpan.FromMilliseconds(100) };
     private readonly Queue<PendingLaunch> _launchQueue = new();
-    private readonly List<StarShape> _starShapes = new();
     private readonly RobloxAccountStore _robloxStore = new();
     private readonly RobloxAuthService _robloxAuth = new();
     private readonly RobloxMultiInstanceGuard _multiGuard = new();
@@ -110,7 +107,6 @@ public partial class MainWindow : Window
     private bool _bindingDock;
     private bool _loadingEditor;
     private bool _switchingTabs;
-    private bool _starsBuilt;
     private const string NewKeyRejectedMessage = "This key is not valid. Check the key and try again.";
     private const string RenewalFallbackNotice = "Your old key is no longer valid. Enter a new key to continue.";
 
@@ -174,7 +170,6 @@ public partial class MainWindow : Window
     {
         try
         {
-            BuildStarfield();
             HookTabScroller();
             PopulateConfig();
             LoadTelemetry();
@@ -461,66 +456,6 @@ public partial class MainWindow : Window
         {
             EasingFunction = ease
         });
-    }
-
-    private void BuildStarfield()
-    {
-        if (_starsBuilt || Starfield == null) return;
-        _starsBuilt = true;
-        var rng = new Random(20261219);
-        string[] palette = { "#FFFFFF", "#DCE6FF", "#A8C8FF", "#B9A6FF", "#FFE3C2", "#8FE8FF" };
-        for (int i = 0; i < 150; i++)
-        {
-            double pick = rng.NextDouble();
-            double size = pick < 0.70 ? 1.0 + rng.NextDouble() * 0.6
-                : pick < 0.93 ? 1.7 + rng.NextDouble() * 0.9
-                : 2.7 + rng.NextDouble() * 1.3;
-            byte alpha = (byte)(pick < 0.55 ? 80 + rng.Next(0, 85) : 145 + rng.Next(0, 95));
-            var color = (Color)ColorConverter.ConvertFromString(palette[rng.Next(palette.Length)]);
-            var brush = new SolidColorBrush(Color.FromArgb(alpha, color.R, color.G, color.B));
-            brush.Freeze();
-            var star = new System.Windows.Shapes.Ellipse
-            {
-                Width = size,
-                Height = size,
-                Fill = brush,
-                IsHitTestVisible = false
-            };
-            Starfield.Children.Add(star);
-            _starShapes.Add(new StarShape(star, rng.NextDouble(), rng.NextDouble()));
-        }
-        for (int i = 0; i < 7; i++)
-        {
-            double size = 8 + rng.NextDouble() * 6;
-            var spark = new System.Windows.Shapes.Path
-            {
-                Data = Geometry.Parse("M 0,6 L 4.4,4.4 L 6,0 L 7.6,4.4 L 12,6 L 7.6,7.6 L 6,12 L 4.4,7.6 Z"),
-                Fill = B("#DCE9FF"),
-                Opacity = 0.32 + rng.NextDouble() * 0.42,
-                Stretch = Stretch.Uniform,
-                Width = size,
-                Height = size,
-                IsHitTestVisible = false
-            };
-            Starfield.Children.Add(spark);
-            _starShapes.Add(new StarShape(spark, rng.NextDouble(), rng.NextDouble()));
-        }
-        PositionStars();
-        Starfield.SizeChanged += (_, _) => PositionStars();
-    }
-
-    private void PositionStars()
-    {
-        if (Starfield == null) return;
-        double w = Starfield.ActualWidth > 0 ? Starfield.ActualWidth : 1240;
-        double h = Starfield.ActualHeight > 0 ? Starfield.ActualHeight : 780;
-        foreach (var s in _starShapes)
-        {
-            double x = s.U * Math.Max(1, w - s.Element.Width);
-            double y = s.V * Math.Max(1, h - s.Element.Height);
-            Canvas.SetLeft(s.Element, x);
-            Canvas.SetTop(s.Element, y);
-        }
     }
 
     // ---------- Multi-tab workspace ----------

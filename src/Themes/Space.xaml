@@ -13,32 +13,32 @@
     <SolidColorBrush x:Key="SuccessBrush" Color="#5FD3A5"/>
     <SolidColorBrush x:Key="DangerBrush" Color="#F07A93"/>
     <SolidColorBrush x:Key="WarningBrush" Color="#E8BD6B"/>
-    <SolidColorBrush x:Key="PanelBrush" Color="#FF131925"/>
-    <SolidColorBrush x:Key="PanelBrushSoft" Color="#FF10151F"/>
-    <SolidColorBrush x:Key="PanelBorderBrush" Color="#FF262E3C"/>
-    <SolidColorBrush x:Key="PanelBorderSoft" Color="#FF1D2430"/>
-    <SolidColorBrush x:Key="ControlBrush" Color="#FF161C28"/>
-    <SolidColorBrush x:Key="ControlHoverBrush" Color="#FF1D2534"/>
-    <SolidColorBrush x:Key="ControlBorderBrush" Color="#FF2C3647"/>
+    <SolidColorBrush x:Key="PanelBrush" Color="#D9131925"/>
+    <SolidColorBrush x:Key="PanelBrushSoft" Color="#D40E131C"/>
+    <SolidColorBrush x:Key="PanelBorderBrush" Color="#FF283244"/>
+    <SolidColorBrush x:Key="PanelBorderSoft" Color="#FF1E2633"/>
+    <SolidColorBrush x:Key="ControlBrush" Color="#EB131926"/>
+    <SolidColorBrush x:Key="ControlHoverBrush" Color="#EB1D2534"/>
+    <SolidColorBrush x:Key="ControlBorderBrush" Color="#FF2E394C"/>
 
     <LinearGradientBrush x:Key="WindowBackdropBrush" StartPoint="0,0" EndPoint="1,1">
-        <GradientStop Color="#FF0C0F15" Offset="0"/>
-        <GradientStop Color="#FF0A0D12" Offset="1"/>
+        <GradientStop Color="#FF04060C" Offset="0"/>
+        <GradientStop Color="#FF060912" Offset="1"/>
     </LinearGradientBrush>
 
     <LinearGradientBrush x:Key="TitleBarBrush" StartPoint="0,0" EndPoint="1,0">
-        <GradientStop Color="#FF0D1017" Offset="0"/>
-        <GradientStop Color="#FF0E1219" Offset="1"/>
+        <GradientStop Color="#A60B0F17" Offset="0"/>
+        <GradientStop Color="#A60C1018" Offset="1"/>
     </LinearGradientBrush>
 
     <LinearGradientBrush x:Key="RailGlassBrush" StartPoint="0,0" EndPoint="0,1">
-        <GradientStop Color="#FF0C0F15" Offset="0"/>
-        <GradientStop Color="#FF0B0E14" Offset="1"/>
+        <GradientStop Color="#B50B0E15" Offset="0"/>
+        <GradientStop Color="#B5090B11" Offset="1"/>
     </LinearGradientBrush>
 
     <LinearGradientBrush x:Key="GlassPanelBrush" StartPoint="0,0" EndPoint="0.35,1">
-        <GradientStop Color="#FF131925" Offset="0"/>
-        <GradientStop Color="#FF10151F" Offset="1"/>
+        <GradientStop Color="#CF131925" Offset="0"/>
+        <GradientStop Color="#C80F141E" Offset="1"/>
     </LinearGradientBrush>
 
     <LinearGradientBrush x:Key="GlassPanelHiBrush" StartPoint="0,0" EndPoint="0,1">
@@ -47,8 +47,8 @@
     </LinearGradientBrush>
 
     <LinearGradientBrush x:Key="TabActiveBrush" StartPoint="0,0" EndPoint="0,1">
-        <GradientStop Color="#FF212A3A" Offset="0"/>
-        <GradientStop Color="#FF1A2230" Offset="1"/>
+        <GradientStop Color="#DC212A3A" Offset="0"/>
+        <GradientStop Color="#DC1A2230" Offset="1"/>
     </LinearGradientBrush>
 
     <LinearGradientBrush x:Key="PrimaryGradientBrush" StartPoint="0,0" EndPoint="1,1">

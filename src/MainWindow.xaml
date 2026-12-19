@@ -328,26 +328,8 @@
                 <RowDefinition Height="*"/>
             </Grid.RowDefinitions>
 
-            <!-- Quiet backdrop: faint tints and a generated starfield -->
-            <Grid Grid.RowSpan="2" IsHitTestVisible="False" ClipToBounds="True">
-                <Ellipse Width="900" Height="900" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,-560,-380,0" Opacity="0.42">
-                    <Ellipse.Fill>
-                        <RadialGradientBrush>
-                            <GradientStop Color="#337CC4FF" Offset="0"/>
-                            <GradientStop Color="#00000000" Offset="1"/>
-                        </RadialGradientBrush>
-                    </Ellipse.Fill>
-                </Ellipse>
-                <Ellipse Width="840" Height="840" HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="-460,0,0,-560" Opacity="0.34">
-                    <Ellipse.Fill>
-                        <RadialGradientBrush>
-                            <GradientStop Color="#2693A2FF" Offset="0"/>
-                            <GradientStop Color="#00000000" Offset="1"/>
-                        </RadialGradientBrush>
-                    </Ellipse.Fill>
-                </Ellipse>
-                <Canvas x:Name="Starfield" Opacity="0.62"/>
-            </Grid>
+            <!-- Animated deep-space backdrop: parallax stars + drifting planets -->
+            <views:SpaceBackdrop x:Name="Backdrop" Grid.RowSpan="2"/>
 
             <!-- Title bar -->
             <Border x:Name="TitleBar" Grid.Row="0" Background="{StaticResource TitleBarBrush}" BorderBrush="{StaticResource PanelBorderSoft}" BorderThickness="0,0,0,1"
