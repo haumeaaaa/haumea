@@ -7,8 +7,9 @@ public static class InstallerConfig
     public const string Version = "1.0.0";
     public const string Publisher = "Kuiper Execution Suite";
 
-    // Shared with KeyForge (keyforge/server.mjs). The official installer writes
-    // it to %LOCALAPPDATA%\Haumea\.env so the app always starts in registry mode.
+    // Shared with the official key registry server operated by the owner. The
+    // installer writes it to %LOCALAPPDATA%\Haumea\.env so the app always starts
+    // in registry mode.
     public const string OfficialSecret = "haumea-keyforge-official-registry-v1::7c1f9a4e2d8b6f03a5e7c9d1b3f5a7c9";
 
     public const string PayloadUrl = "https://github.com/haumeaaaa/haumea/releases/latest/download/Haumea-app-win-x64.zip";

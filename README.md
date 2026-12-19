@@ -2,7 +2,7 @@
 
 **Kuiper Execution Suite** - um executor de scripts Luau para Roblox com visual espacial, editor multi-aba, busca integrada, execução automática e gerenciamento de múltiplas contas.
 
-O Haumea **não é gratuito e não funciona sem cadastro**: para usar é obrigatório ter uma **key oficial** e **fazer login** com nome e senha. As keys não são públicas nem geradas dentro do app - elas são emitidas pelo KeyForge (`keyforge/`), o servidor oficial de keys incluído neste repositório.
+O Haumea **não é gratuito e não funciona sem cadastro**: para usar é obrigatório ter uma **key oficial** e **fazer login** com nome e senha. As keys não são públicas nem geradas dentro do app - elas são emitidas pelo dono do Haumea e entregues a você.
 
 ![Haumea - Orbit](docs/haumea_orbit.png)
 
@@ -32,7 +32,7 @@ O instalador mostra o progresso em tempo real, pode ser executado novamente para
 - Windows 10 ou 11 (64 bits)
 - Conexão com a internet durante a instalação (download do executor, Python 3.15 e, se preciso, WebView2)
 - Roblox Player instalado
-- Uma key oficial válida emitida pelo KeyForge
+- Uma key oficial válida fornecida pelo dono do Haumea
 
 > O Haumea é exclusivo para Windows. Não há suporte para Linux, macOS ou Android.
 
@@ -70,33 +70,20 @@ O modo antigo `install.ps1` / `install.cmd` continua no repositório como altern
 
 O Haumea **não é gratuito, não funciona sem cadastro e não abre em modo aberto** na instalação oficial. O fluxo é:
 
-1. **Você recebe uma key oficial** no formato `KF-XXXX-XXXX-XXXX-XXXX` (gerada pelo KeyForge - veja abaixo). Cada key é de uso único: cria uma conta e fica vinculada a ela.
+1. **Você recebe uma key oficial** no formato `KF-XXXX-XXXX-XXXX-XXXX` do dono do Haumea. Cada key é de uso único: cria uma conta e fica vinculada a ela.
 2. Abra o Haumea pelo atalho **Haumea**. Na primeira vez o app abre bloqueado (`LOCKED`) na tela **CREATE ACCOUNT**. Preencha **nome**, **senha** e a **license key** e clique em **CREATE ACCOUNT**.
 3. A key é validada e consumida no registro assinado (`%LOCALAPPDATA%\Haumea\keys.json`) e a conta é criada em `%LOCALAPPDATA%\Haumea\accounts.json` (senha com PBKDF2-SHA256).
 4. Nas próximas vezes o app abre na tela **Login**: entre com **nome + senha**. A sessão fica salva em `settings.json` e a key é revalidada no início, a cada 15 segundos e antes de executar qualquer script.
-5. Se a key for desativada, revogada, expirar ou for excluída, o workspace bloqueia automaticamente e abre **Use new key**. Gere uma key nova ativa e não usada no KeyForge e ative nessa tela para continuar com a mesma conta.
+5. Se a key for desativada, revogada, expirar ou for excluída, o workspace bloqueia automaticamente e abre **Use new key**. Solicite ao dono do Haumea uma key nova ativa e não usada e ative nessa tela para continuar com a mesma conta.
 6. Para trocar de conta, use **Sign out** em **CONFIG > OFFICIAL LICENSE**.
 
 Sem uma key válida presente no registro oficial e sem login, o editor, o Inject e a execução ficam bloqueados. O registro `keys.json` precisa existir na máquina em `%LOCALAPPDATA%\Haumea\keys.json` (ou no caminho configurado por `HAUMEA_AUTH_REGISTRY` / `HAUMEA_HOME`).
 
-### KeyForge - emissão oficial de keys
+### Emissão de keys
 
-O **KeyForge** é o app de keys oficial e está incluído neste repositório em [`keyforge/`](keyforge/README.md). Ele é a única fonte de keys válidas: gera, ativa, desativa, renova, revoga e exclui keys, e grava o registro assinado com HMAC-SHA256 em `%LOCALAPPDATA%\Haumea\keys.json`.
+As keys são geradas e gerenciadas exclusivamente pelo dono do Haumea, fora deste repositório. O cliente final não gera keys dentro do Haumea: ele apenas recebe a key e cria a conta.
 
-Quem opera o KeyForge é quem distribui as keys (o dono do Haumea). O cliente final não gera keys dentro do Haumea.
-
-```powershell
-cd keyforge
-npm install        # apenas na primeira vez
-npm run build      # gera dist/
-npm start          # servidor oficial em http://127.0.0.1:4174
-```
-
-No Windows, `start-keyforge.cmd` sobe o servidor e `open-keyforge.ps1` (atalho **KeyForge** no Desktop) inicia o servidor oculto, espera o health check e abre `http://127.0.0.1:4174` no navegador. Requer Node.js 20+ (ou `node.exe` em `keyforge\node\`).
-
-Fluxo resumido: abra o KeyForge, gere uma key (preset Permanente/1 mês/etc. ou duração personalizada), copie e entregue ao usuário; ele cria a conta no Haumea com essa key. Para outro usuário, gere outra key. Se o KeyForge rodar em outra máquina, copie o `keys.json` gerado para `%LOCALAPPDATA%\Haumea\keys.json` na máquina do cliente.
-
-O KeyForge também lê e grava o mesmo `keys.json` do Haumea; o `server.mjs` usa `HAUMEA_HOME` (padrão `%LOCALAPPDATA%\Haumea`) e a porta `4174` (configurável por `KEYFORGE_PORT`).
+O registro oficial assinado (`keys.json`) é distribuído pelo dono do Haumea e precisa estar em `%LOCALAPPDATA%\Haumea\keys.json` na máquina do cliente (ou no caminho configurado por `HAUMEA_AUTH_REGISTRY` / `HAUMEA_HOME`). Para gerar uma key nova, renovar, desativar ou revogar uma key, fale com o dono do Haumea.
 
 ---
 
@@ -140,7 +127,6 @@ O KeyForge também lê e grava o mesmo `keys.json` do Haumea; o `server.mjs` usa
 |---|---|
 | `src/` | Aplicativo Haumea (WPF, .NET 9) e engine Python em `src/engine/` |
 | `installer/HaumeaSetup/` | Instalador desktop one-click (`HaumeaSetup.exe`) |
-| `keyforge/` | App oficial de keys (React/Vite + `server.mjs`), com README próprio |
 | `docs/` | Documentação técnica e capturas de tela |
 | `config/` | Exemplo de configuração (`haumea.env.example`) |
 | `install.ps1`, `install.cmd` | Instalador alternativo via PowerShell (desenvolvimento) |
