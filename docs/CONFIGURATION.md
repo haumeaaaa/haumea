@@ -54,11 +54,13 @@ O engine precisa de **Python 3.15 x64** no Windows por causa do módulo nativo `
 
 ## Modos de autenticação
 
-### `open` (padrão)
+### `open` (somente desenvolvimento)
 
 ```dotenv
 HAUMEA_AUTH_MODE=open
 ```
+
+> **Não use `open` em build público.** A distribuição oficial (instalador `HaumeaSetup.exe`) grava `HAUMEA_AUTH_MODE=registry` no `.env`; sem uma key válida e login o Haumea oficial não libera o workspace. Este modo existe apenas para desenvolvimento e testes locais.
 
 Nenhum provedor é criado. O workspace abre imediatamente, sem gate, sem conta e sem rede. O cartão `LICENSE` em CONFIG mostra `OPEN MODE` e esconde `Sign out`. A revalidação periódica não faz nada.
 

@@ -1,0 +1,33 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net9.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>HaumeaSetup</RootNamespace>
+    <AssemblyName>HaumeaSetup</AssemblyName>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>Assets\haumea.ico</ApplicationIcon>
+    <Version>1.0.0</Version>
+    <Product>Haumea Setup</Product>
+    <Company>Kuiper Execution Suite</Company>
+    <Description>Instalador oficial do Haumea - Kuiper Execution Suite</Description>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <SelfContained>true</SelfContained>
+    <PublishSingleFile>true</PublishSingleFile>
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+    <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
+    <DebugType>none</DebugType>
+    <DebugSymbols>false</DebugSymbols>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Resource Include="Assets\haumea.ico" />
+    <Resource Include="Assets\haumea.png" />
+  </ItemGroup>
+
+</Project>

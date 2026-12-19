@@ -83,7 +83,7 @@ powershell -ExecutionPolicy Bypass -File .\install.ps1 `
 ## Configuração pós-instalação
 
 1. Copie `config\haumea.env.example` para `<DataDir>\.env` (ou para a pasta do executável) e ajuste.
-2. Sem `.env`, o app inicia em **modo aberto** (`HAUMEA_AUTH_MODE=open`).
+2. Em build de desenvolvimento sem `.env`, o app inicia em **modo aberto** (`HAUMEA_AUTH_MODE=open`); isso serve apenas para desenvolvimento. A distribuição oficial usa o instalador desktop (`installer/HaumeaSetup`), que baixa o pacote da release, instala Python 3.15 + WebView2, grava o `.env` com `HAUMEA_AUTH_MODE=registry` e cria os atalhos.
 3. Para ativar o gate com registro assinado, use `HAUMEA_AUTH_MODE=registry` e `HAUMEA_AUTH_SECRET`.
 4. Para API remota, use `HAUMEA_AUTH_MODE=remote` e `HAUMEA_AUTH_URL`.
 5. Defina `HAUMEA_PYTHON` se o Python 3.15 x64 não estiver em `%LOCALAPPDATA%\Python` nem no PATH.
@@ -108,7 +108,8 @@ powershell -ExecutionPolicy Bypass -File .\install.ps1 -NoShortcuts -NoLaunch
 
 Checklist manual recomendado:
 
-- abrir em modo `open` e confirmar que o workspace libera e CONFIG mostra `OPEN MODE`;
+- (desenvolvimento) abrir em modo `open` e confirmar que o workspace libera e CONFIG mostra `OPEN MODE`;
+- instalar com `HaumeaSetup.exe` em pasta de teste (`--data-dir`, `--no-shortcuts`, `--no-launch`) e confirmar que o app abre bloqueado em `CREATE ACCOUNT` com `HAUMEA_AUTH_MODE=registry`;
 - testar `registry` com um `.env` de teste e um registro assinado com o mesmo segredo;
 - testar `remote` contra uma API que implemente `/api/validate` e `/api/redeem`;
 - confirmar que `HAUMEA_PYTHON` é respeitado e que o diagnóstico em CONFIG encontra o Python;

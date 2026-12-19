@@ -1,62 +1,112 @@
 # Haumea
 
-**Kuiper Execution Suite** — um executor de scripts Luau para Roblox com visual espacial, editor multi-aba, busca integrada, execução automática e gerenciamento de múltiplas contas.
+**Kuiper Execution Suite** - um executor de scripts Luau para Roblox com visual espacial, editor multi-aba, busca integrada, execução automática e gerenciamento de múltiplas contas.
 
-Grátis, sem cadastro e sem chave: abra o app e use.
+O Haumea é **protegido por licença**: para usar é obrigatório ter uma **key oficial** e **fazer login** com nome e senha. As keys não são públicas nem geradas dentro do app - elas são emitidas pelo KeyForge (`keyforge/`), o servidor oficial de keys incluído neste repositório.
 
-![Haumea — Orbit](docs/haumea_orbit.png)
+![Haumea - Orbit](docs/haumea_orbit.png)
 
 ---
 
-## Instalação
+## Instalação (um clique)
+
+1. Baixe o instalador oficial **[HaumeaSetup.exe](https://github.com/haumeaaaa/haumea/releases/latest/download/HaumeaSetup.exe)** na página de [Releases](https://github.com/haumeaaaa/haumea/releases/latest).
+2. Dê dois cliques em `HaumeaSetup.exe`.
+3. Clique uma única vez em **Instalar Haumea**.
+
+O próprio aplicativo Haumea Setup faz tudo sozinho, sem administrador e sem comandos:
+
+- baixa o pacote oficial do executor Haumea do GitHub;
+- instala o executor em `%LOCALAPPDATA%\Haumea\app`;
+- baixa e instala o Python 3.15 portátil em `%LOCALAPPDATA%\Haumea\python`;
+- instala o Microsoft Edge WebView2 se estiver ausente;
+- grava a configuração de licença (`HAUMEA_AUTH_MODE=registry`, registro `keys.json` e caminho do Python) em `%LOCALAPPDATA%\Haumea\.env`;
+- cria as pastas de dados e scripts;
+- cria o atalho **Haumea** na Área de Trabalho e no Menu Iniciar;
+- abre o Haumea pronto para receber a key e o login.
+
+O instalador mostra o progresso em tempo real, pode ser executado novamente para atualizar/reparar a instalação (idempotente, preserva `keys.json`, `accounts.json`, `settings.json`, scripts e linhas pessoais do `.env`) e gera log em `%LOCALAPPDATA%\Haumea\setup.log`.
 
 ### Requisitos
 
 - Windows 10 ou 11 (64 bits)
-- [.NET 9 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/9.0) — ou .NET SDK 9 para compilar
-- [Python 3.15 x64](https://www.python.org/downloads/) — o Haumea detecta automaticamente em `%LOCALAPPDATA%\Python` ou no PATH
+- Conexão com a internet durante a instalação (download do executor, Python 3.15 e, se preciso, WebView2)
 - Roblox Player instalado
+- Uma key oficial válida emitida pelo KeyForge
 
 > O Haumea é exclusivo para Windows. Não há suporte para Linux, macOS ou Android.
 
-### Passo a passo
+### Instalação manual / build local
 
-1. Baixe ou clone este repositório:
+Para compilar e empacotar o Haumea a partir do código-fonte:
 
-   ```powershell
-   git clone https://github.com/haumeaaaa/haumea.git
-   cd haumea
-   ```
+```powershell
+dotnet publish .\src\Haumea.csproj -c Release -r win-x64 --self-contained true -p:DebugType=none -o .\publish
+```
 
-2. Compile o aplicativo:
+Para gerar o instalador desktop:
 
-   ```powershell
-   dotnet publish .\src\Haumea.csproj -c Release -o .\publish
-   ```
+```powershell
+dotnet publish .\installer\HaumeaSetup\HaumeaSetup.csproj -c Release -r win-x64 --self-contained true `
+  -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true `
+  -p:DebugType=none -o .\installer-publish
+```
 
-3. Instale:
+O pacote `Haumea-app-win-x64.zip` publicado nas Releases é o conteúdo de `publish/` compactado (com `Haumea.exe` e `engine/` na raiz do zip).
 
-   ```powershell
-   powershell -ExecutionPolicy Bypass -File .\install.ps1
-   ```
+Também é possível usar o instalador em modo silencioso/automação:
 
-   Ou dê dois cliques em `install.cmd`.
+```powershell
+.\HaumeaSetup.exe --silent --no-launch --no-shortcuts --data-dir C:\HaumeaLocal
+```
 
-Pronto. O instalador copia o Haumea para `%LOCALAPPDATA%\Haumea\app`, cria o atalho **Haumea** na Área de Trabalho e no Menu Iniciar e abre o aplicativo.
+Opções: `--silent`, `--no-launch`, `--no-shortcuts`, `--data-dir <pasta>`, `--install-dir <pasta>`, `--python-dir <pasta>`, `--payload <zip-ou-pasta>`, `--python-zip <zip>`, `--webview2-installer <exe>`, `--log <arquivo>`.
 
-Se o Python 3.15 não estiver no local padrão, aponte o caminho para ele em **Config → Python** ou defina a variável `HAUMEA_PYTHON`.
+O modo antigo `install.ps1` / `install.cmd` continua no repositório como alternativa para desenvolvimento; a distribuição oficial é o `HaumeaSetup.exe`.
+
+---
+
+## Licença: key + login
+
+O Haumea **não é gratuito, não funciona sem cadastro e não abre em modo aberto** na instalação oficial. O fluxo é:
+
+1. **Você recebe uma key oficial** no formato `KF-XXXX-XXXX-XXXX-XXXX` (gerada pelo KeyForge - veja abaixo). Cada key é de uso único: cria uma conta e fica vinculada a ela.
+2. Abra o Haumea pelo atalho **Haumea**. Na primeira vez o app abre bloqueado (`LOCKED`) na tela **CREATE ACCOUNT**. Preencha **nome**, **senha** e a **license key** e clique em **CREATE ACCOUNT**.
+3. A key é validada e consumida no registro assinado (`%LOCALAPPDATA%\Haumea\keys.json`) e a conta é criada em `%LOCALAPPDATA%\Haumea\accounts.json` (senha com PBKDF2-SHA256).
+4. Nas próximas vezes o app abre na tela **Login**: entre com **nome + senha**. A sessão fica salva em `settings.json` e a key é revalidada no início, a cada 15 segundos e antes de executar qualquer script.
+5. Se a key for desativada, revogada, expirar ou for excluída, o workspace bloqueia automaticamente e abre **Use new key**. Gere uma key nova ativa e não usada no KeyForge e ative nessa tela para continuar com a mesma conta.
+6. Para trocar de conta, use **Sign out** em **CONFIG > OFFICIAL LICENSE**.
+
+Sem uma key válida presente no registro oficial e sem login, o editor, o Inject e a execução ficam bloqueados. O registro `keys.json` precisa existir na máquina em `%LOCALAPPDATA%\Haumea\keys.json` (ou no caminho configurado por `HAUMEA_AUTH_REGISTRY` / `HAUMEA_HOME`).
+
+### KeyForge - emissão oficial de keys
+
+O **KeyForge** é o app de keys oficial e está incluído neste repositório em [`keyforge/`](keyforge/README.md). Ele é a única fonte de keys válidas: gera, ativa, desativa, renova, revoga e exclui keys, e grava o registro assinado com HMAC-SHA256 em `%LOCALAPPDATA%\Haumea\keys.json`.
+
+Quem opera o KeyForge é quem distribui as keys (o dono do Haumea). O cliente final não gera keys dentro do Haumea.
+
+```powershell
+cd keyforge
+npm install        # apenas na primeira vez
+npm run build      # gera dist/
+npm start          # servidor oficial em http://127.0.0.1:4174
+```
+
+No Windows, `start-keyforge.cmd` sobe o servidor e `open-keyforge.ps1` (atalho **KeyForge** no Desktop) inicia o servidor oculto, espera o health check e abre `http://127.0.0.1:4174` no navegador. Requer Node.js 20+ (ou `node.exe` em `keyforge\node\`).
+
+Fluxo resumido: abra o KeyForge, gere uma key (preset Permanente/1 mês/etc. ou duração personalizada), copie e entregue ao usuário; ele cria a conta no Haumea com essa key. Para outro usuário, gere outra key. Se o KeyForge rodar em outra máquina, copie o `keys.json` gerado para `%LOCALAPPDATA%\Haumea\keys.json` na máquina do cliente.
+
+O KeyForge também lê e grava o mesmo `keys.json` do Haumea; o `server.mjs` usa `HAUMEA_HOME` (padrão `%LOCALAPPDATA%\Haumea`) e a porta `4174` (configurável por `KEYFORGE_PORT`).
 
 ---
 
 ## Como usar
 
 1. **Abra o Roblox** e entre no jogo.
-2. **Abra o Haumea** pelo atalho da Área de Trabalho. O status no topo muda para `DOCKED` quando o jogo é detectado. Se precisar, selecione o processo em **Dock** e clique em **Attach**.
-3. **Clique em Inject** no Orbit — ou ligue o toggle **Auto Inject** para preparar novos alvos sozinho.
+2. **Abra o Haumea** pelo atalho da Área de Trabalho, faça login com sua conta (nome + senha) e aguarde o status `DOCKED` quando o jogo for detectado. Se precisar, selecione o processo em **Dock** e clique em **Attach**.
+3. **Clique em Inject** no Orbit - ou ligue o toggle **Auto Inject** para preparar novos alvos sozinho.
 4. **Escreva ou cole seu script Luau** no editor do Orbit e pressione **F5** (ou **Ctrl+Enter**, ou clique em **Execute**).
 5. O resultado aparece na aba e no histórico em **Telemetry**. Use **Belt** para guardar scripts e **Auto-Execute** para rodá-los em intervalos.
-
-Sem nenhuma configuração extra, o Haumea inicia em **modo aberto**: não pede login, licença ou chave.
 
 ### Atalhos do editor
 
@@ -72,15 +122,42 @@ Sem nenhuma configuração extra, o Haumea inicia em **modo aberto**: não pede 
 
 ## Funções
 
-- **Orbit** — editor Luau com várias abas, salvamento automático de estado, renomear com duplo clique e execução individual por aba.
-- **Inject e Auto Inject** — prepara a sessão no Roblox com um clique. O botão `Execute` só libera depois do Inject, garantindo que o alvo está pronto; o modo automático faz isso sozinho em cada instância encontrada.
-- **Auto-Execute** — repete um script em intervalos de 1 a 120 segundos, com contadores de execuções, barra de progresso, pausa sem alvo e opção de rodar na hora em que o Roblox for anexado.
-- **Search** — busca de scripts no ScriptBlox e RobloxScripts ao mesmo tempo, com filtros por jogo, tipo e ordenação. Carregue direto no editor ou salve no Belt.
-- **Belt** — sua biblioteca de scripts `.luau` salvos, com abrir, executar, criar e excluir.
-- **Multi-Accounts** — adicione várias contas Roblox (login embutido ou cookie `.ROBLOSECURITY`) e abra uma instância dedicada do Roblox para cada uma, com place ID configurável e execução paralela de scripts.
-- **Dock** — lista apenas instâncias reais do Roblox com janela de jogo, com `Attach` e `Probe` para confirmar que o jogo está pronto e quantos alvos ainda restam.
-- **Telemetry** — histórico de execuções, injeções e resultados, salvo entre sessões.
-- **Config** — caminho do Python (automático ou manual), timeout, auto-dock e cartão de licença (modo aberto por padrão).
+- **Orbit** - editor Luau com várias abas, salvamento automático de estado, renomear com duplo clique e execução individual por aba.
+- **Inject e Auto Inject** - prepara a sessão no Roblox com um clique. O botão `Execute` só libera depois do Inject, garantindo que o alvo está pronto; o modo automático faz isso sozinho em cada instância encontrada.
+- **Auto-Execute** - repete um script em intervalos de 1 a 120 segundos, com contadores de execuções, barra de progresso, pausa sem alvo e opção de rodar na hora em que o Roblox for anexado.
+- **Search** - busca de scripts no ScriptBlox e RobloxScripts ao mesmo tempo, com filtros por jogo, tipo e ordenação. Carregue direto no editor ou salve no Belt.
+- **Belt** - sua biblioteca de scripts `.luau` salvos, com abrir, executar, criar e excluir.
+- **Multi-Accounts** - adicione várias contas Roblox (login embutido ou cookie `.ROBLOSECURITY`) e abra uma instância dedicada do Roblox para cada uma, com place ID configurável e execução paralela de scripts.
+- **Dock** - lista apenas instâncias reais do Roblox com janela de jogo, com `Attach` e `Probe` para confirmar que o jogo está pronto e quantos alvos ainda restam.
+- **Telemetry** - histórico de execuções, injeções e resultados, salvo entre sessões.
+- **Config** - caminho do Python (automático ou manual), timeout, auto-dock e cartão **OFFICIAL LICENSE** com a key, conta, expiração e `Sign out`.
+
+---
+
+## Estrutura do repositório
+
+| Caminho | Conteúdo |
+|---|---|
+| `src/` | Aplicativo Haumea (WPF, .NET 9) e engine Python em `src/engine/` |
+| `installer/HaumeaSetup/` | Instalador desktop one-click (`HaumeaSetup.exe`) |
+| `keyforge/` | App oficial de keys (React/Vite + `server.mjs`), com README próprio |
+| `docs/` | Documentação técnica e capturas de tela |
+| `config/` | Exemplo de configuração (`haumea.env.example`) |
+| `install.ps1`, `install.cmd` | Instalador alternativo via PowerShell (desenvolvimento) |
+
+### Dados e configurações
+
+- `%LOCALAPPDATA%\Haumea\app` - executável e engine do Haumea
+- `%LOCALAPPDATA%\Haumea\python` - Python 3.15 portátil instalado pelo setup
+- `%LOCALAPPDATA%\Haumea\.env` - configuração de licença e runtime gravada pelo setup
+- `%LOCALAPPDATA%\Haumea\keys.json` - registro oficial assinado de keys
+- `%LOCALAPPDATA%\Haumea\accounts.json` - contas locais (nome, hash de senha, key vinculada)
+- `%LOCALAPPDATA%\Haumea\settings.json` - preferências e sessão salva
+- `%LOCALAPPDATA%\Haumea\scripts` - biblioteca Belt
+- `%LOCALAPPDATA%\Haumea\telemetry.jsonl` - histórico de execuções
+- `%LOCALAPPDATA%\Haumea\setup.log` - log do instalador
+
+Para desenvolvimento, o modo `HAUMEA_AUTH_MODE=open` ainda existe no código, mas **não é usado na distribuição oficial**: o instalador grava `HAUMEA_AUTH_MODE=registry` no `.env`. Nunca commite `.env`, `keys.json`, `accounts.json`, `settings.json` ou `telemetry.jsonl`.
 
 ---
 
@@ -94,8 +171,12 @@ Sem nenhuma configuração extra, o Haumea inicia em **modo aberto**: não pede 
 |---|---|
 | ![Multi-Accounts](docs/haumea_multi.png) | ![Belt](docs/haumea_belt.png) |
 
+| License gate - CREATE ACCOUNT | License gate - Login |
+|---|---|
+| ![Create account](docs/haumea_gate_locked.png) | ![Login](docs/haumea_gate_login.png) |
+
 ---
 
 ## Desinstalação
 
-Feche o Haumea, apague a pasta `%LOCALAPPDATA%\Haumea` e remova o atalho **Haumea** da Área de Trabalho e do Menu Iniciar.
+Feche o Haumea, apague a pasta `%LOCALAPPDATA%\Haumea` e remova o atalho **Haumea** da Área de Trabalho e do Menu Iniciar. Se quiser limpar o registro de instalação, apague a chave `HKCU\Software\Haumea`.
