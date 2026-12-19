@@ -77,7 +77,7 @@ O Haumea **não é gratuito, não funciona sem cadastro e não abre em modo aber
 5. Se a key for desativada, revogada, expirar ou for excluída, o workspace bloqueia automaticamente e abre **Use new key**. Solicite ao dono do Haumea uma key nova ativa e não usada e ative nessa tela para continuar com a mesma conta.
 6. Para trocar de conta, use **Sign out** em **CONFIG > OFFICIAL LICENSE**.
 
-Sem uma key válida presente no registro oficial e sem login, o editor, o Inject e a execução ficam bloqueados. O registro `keys.json` precisa existir na máquina em `%LOCALAPPDATA%\Haumea\keys.json` (ou no caminho configurado por `HAUMEA_AUTH_REGISTRY` / `HAUMEA_HOME`).
+Sem uma key válida presente no registro oficial e sem login, o editor, o Inject e a execução ficam bloqueados.
 
 ### Emissão de keys
 
