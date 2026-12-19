@@ -21,6 +21,18 @@ def emit(result):
     sys.stdout.flush()
 
 
+def _is_fetch_error(msg):
+    if not msg:
+        return False
+    s = str(msg)
+    if s.startswith("LuaProtect loader"):
+        return True
+    for prefix in ("GET(", "POST(", "request(", "http_request(", "syn.request(", "http.request("):
+        if s.startswith(prefix) and ") failed:" in s:
+            return True
+    return False
+
+
 def main():
     ap = argparse.ArgumentParser(description="Haumea / Hiiaka engine")
     ap.add_argument("--pid", type=int, required=True)
@@ -47,12 +59,6 @@ def main():
         emit(dict(ok=False, status="compat_error", error="compat preprocess failed: %s" % ex,
                   elapsed=round(time.time() - t0, 3)))
         return 1
-    if cmeta.get("failed"):
-        errors = cmeta.get("errors") or ["HTTP fetch failed"]
-        emit(dict(ok=False, status="compat_error", error="; ".join(errors)[:400],
-                  fetches=cmeta.get("fetches", 0), elapsed=round(time.time() - t0, 3)))
-        return 1
-
     ready_deadline = time.time() + max(0.5, args.ready_timeout)
     last_err = None
     objects = None
@@ -116,7 +122,9 @@ def main():
         return 1
     if res.get("done"):
         if res.get("err_msg"):
-            base.update(ok=False, status="script_error", error=res.get("err_msg"))
+            err = res.get("err_msg")
+            status = "compat_error" if _is_fetch_error(err) else "script_error"
+            base.update(ok=False, status=status, error=err)
             emit(base)
             return 1
         base.update(ok=True, status="ok")

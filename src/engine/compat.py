@@ -2,12 +2,16 @@
 # the Luau compiler sees the script. Injected scripts run inside Roblox's own
 # sandbox where game:HttpGet and friends do not exist, so literal (or statically
 # resolvable) HTTP calls are fetched here on the host and inlined as Lua values.
+import hashlib
 import re
 import urllib.error
 import urllib.request
 
-UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
-      "(KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36")
+# Most script hosts (LuaProtect CDN, etc.) only answer requests that look like
+# they come from the Roblox client, which is what executor HTTP calls send.
+UA = "Roblox/WinInet"
+UA_FALLBACK = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+               "(KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36")
 MAX_BYTES = 8 * 1024 * 1024
 FETCH_TIMEOUT = 12.0
 
@@ -203,47 +207,74 @@ def http_fetch(url, method="GET", headers=None, body=None, timeout=FETCH_TIMEOUT
     if not (low.startswith("http://") or low.startswith("https://")):
         raise FetchError("unsupported URL scheme")
     url = url.replace(" ", "%20")
-    hdrs = {"User-Agent": UA, "Accept": "*/*", "Accept-Encoding": "identity"}
+    custom = {}
     if headers:
         for k, v in headers.items():
             if isinstance(k, str) and v is not None:
-                hdrs[str(k)] = str(v)
+                custom[str(k)] = str(v)
+    has_ua = any(k.lower() == "user-agent" for k in custom)
+    if has_ua:
+        profiles = [None]
+    elif UA:
+        profiles = [UA, UA_FALLBACK]
+    else:
+        profiles = [UA_FALLBACK]
     import time as _time
     data = body.encode("utf-8", "replace") if isinstance(body, str) else None
     method = (method or "GET").upper()
     last_exc = None
-    for attempt in range(2):
-        req = urllib.request.Request(url, data=data, headers=hdrs, method=method)
-        try:
-            with urllib.request.urlopen(req, timeout=timeout) as r:
-                content = r.read(MAX_BYTES + 1)
-                if len(content) > MAX_BYTES:
-                    raise FetchError("response exceeds %d bytes" % MAX_BYTES)
-                return {
-                    "status": r.status,
-                    "reason": str(r.reason or ""),
-                    "headers": {str(k).lower(): str(v) for k, v in r.headers.items()},
+    last_resp = None
+    for pi, ua in enumerate(profiles):
+        hdrs = {}
+        if ua and not has_ua:
+            hdrs["User-Agent"] = ua
+        if not any(k.lower() == "accept" for k in custom):
+            hdrs["Accept"] = "*/*"
+        if not any(k.lower() == "accept-encoding" for k in custom):
+            hdrs["Accept-Encoding"] = "identity"
+        for k, v in custom.items():
+            if ua and not has_ua and k.lower() == "user-agent":
+                continue
+            hdrs[k] = v
+        for attempt in range(2):
+            req = urllib.request.Request(url, data=data, headers=hdrs, method=method)
+            try:
+                with urllib.request.urlopen(req, timeout=timeout) as r:
+                    content = r.read(MAX_BYTES + 1)
+                    if len(content) > MAX_BYTES:
+                        raise FetchError("response exceeds %d bytes" % MAX_BYTES)
+                    return {
+                        "status": r.status,
+                        "reason": str(r.reason or ""),
+                        "headers": {str(k).lower(): str(v) for k, v in r.headers.items()},
+                        "body": content.decode("utf-8", "replace"),
+                    }
+            except urllib.error.HTTPError as e:
+                try:
+                    content = e.read(MAX_BYTES + 1) or b""
+                except Exception:
+                    content = b""
+                resp = {
+                    "status": e.code,
+                    "reason": str(e.reason or ""),
+                    "headers": {str(k).lower(): str(v) for k, v in (e.headers or {}).items()},
                     "body": content.decode("utf-8", "replace"),
                 }
-        except urllib.error.HTTPError as e:
-            try:
-                content = e.read(MAX_BYTES + 1) or b""
-            except Exception:
-                content = b""
-            return {
-                "status": e.code,
-                "reason": str(e.reason or ""),
-                "headers": {str(k).lower(): str(v) for k, v in (e.headers or {}).items()},
-                "body": content.decode("utf-8", "replace"),
-            }
-        except FetchError:
-            raise
-        except Exception as e:
-            last_exc = e
-            if attempt == 0:
-                _time.sleep(0.4)
-                continue
-    raise FetchError(str(last_exc) or last_exc.__class__.__name__)
+                if e.code in (403, 406, 429, 503) and pi + 1 < len(profiles):
+                    last_resp = resp
+                    break
+                return resp
+            except FetchError:
+                raise
+            except Exception as e:
+                last_exc = e
+                if attempt == 0:
+                    _time.sleep(0.4)
+                    continue
+                break
+    if last_resp is not None:
+        return last_resp
+    raise FetchError(str(last_exc) or "request failed")
 
 
 class _GameSentinel:
@@ -459,12 +490,19 @@ class Rewriter:
             c = self._match(j + 3)
             if c is not None and c < limit:
                 return self._handle_request(j, j + 3, c, name), c + 1
-        if (self.env.get(name) is GAME and j + 3 < limit and self.sig[j + 1].text == ":"
+        if (self.env.get(name) is GAME and j + 3 < limit and self.sig[j + 1].text in (":", ".")
                 and self.sig[j + 2].text in ("HttpGet", "HttpGetAsync", "HttpPost")
                 and self.sig[j + 3].text == "("):
             c = self._match(j + 3)
             if c is not None and c < limit:
-                if self.sig[j + 2].text == "HttpPost":
+                method = self.sig[j + 2].text
+                if self.sig[j + 1].text == ".":
+                    args = self._split_args(j + 3, c)
+                    has_game = len(args) > 1 and self._arg_is_game(args[0])
+                    if method == "HttpPost":
+                        return self._handle_http_post(j, j + 3, c, True, 1 if has_game else 0, 2 if has_game else 1), c + 1
+                    return self._handle_http_get(j, j + 3, c, True, 1 if has_game else 0), c + 1
+                if method == "HttpPost":
                     return self._handle_http_post(j, j + 3, c, True), c + 1
                 return self._handle_http_get(j, j + 3, c, True), c + 1
 
@@ -504,34 +542,34 @@ class Rewriter:
         else:
             self.unresolved.add(what)
 
-    def _handle_http_get(self, start_i, paren_i, close_i, is_method):
+    def _handle_http_get(self, start_i, paren_i, close_i, is_method, url_index=0):
         key = (self.sig[start_i].start, self.sig[close_i].end)
         if key in self.fetch_cache:
             kind, val = self.fetch_cache[key]
             return val if kind == "ok" else None
         args = self._split_args(paren_i, close_i)
-        if not args or not args[0]:
+        if len(args) <= url_index or not args[url_index]:
             self._mark_unresolved(is_method, "HttpGet")
             return None
-        url, _ = self.eval_expr(args[0][0], args[0][-1] + 1)
+        url, _ = self.eval_expr(args[url_index][0], args[url_index][-1] + 1)
         if not isinstance(url, str):
             self._mark_unresolved(is_method, "HttpGet")
             return None
         return self._do_fetch(key, start_i, close_i, url, "GET", None, None, True)
 
-    def _handle_http_post(self, start_i, paren_i, close_i, is_method):
+    def _handle_http_post(self, start_i, paren_i, close_i, is_method, url_index=0, body_index=1):
         key = (self.sig[start_i].start, self.sig[close_i].end)
         if key in self.fetch_cache:
             kind, val = self.fetch_cache[key]
             return val if kind == "ok" else None
         args = self._split_args(paren_i, close_i)
-        if not args or not args[0]:
+        if len(args) <= url_index or not args[url_index]:
             self._mark_unresolved(is_method, "HttpPost")
             return None
-        url, _ = self.eval_expr(args[0][0], args[0][-1] + 1)
+        url, _ = self.eval_expr(args[url_index][0], args[url_index][-1] + 1)
         body = None
-        if len(args) > 1 and args[1]:
-            bval, _ = self.eval_expr(args[1][0], args[1][-1] + 1)
+        if len(args) > body_index and args[body_index]:
+            bval, _ = self.eval_expr(args[body_index][0], args[body_index][-1] + 1)
             if isinstance(bval, str):
                 body = bval
         if not isinstance(url, str):
@@ -541,6 +579,47 @@ class Rewriter:
         if isinstance(body, str) and body.lstrip()[:1] in ("{", "["):
             headers = {"Content-Type": "application/json"}
         return self._do_fetch(key, start_i, close_i, url, "POST", headers, body, True)
+
+    def _arg_is_game(self, arg):
+        if len(arg) != 1:
+            return False
+        tok = self.sig[arg[0]]
+        return tok.kind == "name" and self.env.get(tok.text) is GAME
+
+    def _handle_pcall_http(self, start_i, paren_i, close_i, method_name, url_index, body_index=None):
+        """Resolve pcall(game.HttpGet, game, url) / pcall(game.HttpPost, game, url, body)."""
+        args = self._split_args(paren_i, close_i)
+        if len(args) <= url_index or not args[url_index]:
+            return False
+        url, _ = self.eval_expr(args[url_index][0], args[url_index][-1] + 1)
+        if not isinstance(url, str):
+            return False
+        method = "POST" if method_name == "HttpPost" else "GET"
+        body = None
+        if method == "POST" and body_index is not None and len(args) > body_index and args[body_index]:
+            bval, _ = self.eval_expr(args[body_index][0], args[body_index][-1] + 1)
+            if isinstance(bval, str):
+                body = bval
+        try:
+            resp = http_fetch(url, method=method, headers=None, body=body)
+        except FetchError as ex:
+            self.failed += 1
+            msg = "%s(%s) failed: %s" % (method, url, ex)
+            self.errors.append(msg)
+            self._record_edit(start_i, close_i, "(function() return false, %s end)()" % lua_quote(msg))
+            self.notes.append("ERR " + msg)
+            return True
+        if resp["status"] >= 400:
+            self.failed += 1
+            msg = "%s(%s) failed: HTTP %d" % (method, url, resp["status"])
+            self.errors.append(msg)
+            self._record_edit(start_i, close_i, "(function() return false, %s end)()" % lua_quote(msg))
+            self.notes.append("ERR " + msg)
+            return True
+        self.fetches += 1
+        self._record_edit(start_i, close_i, "(function() return true, %s end)()" % lua_string(resp["body"]))
+        self.notes.append("%s %s -> %d (%d bytes)" % (method, url, resp["status"], len(resp["body"])))
+        return True
 
     def _parse_table(self, idx_a):
         """Parse a Lua table constructor at sig index idx_a (must be '{')."""
@@ -728,7 +807,15 @@ class Rewriter:
         if j < n and s[j].text == "=":
             j += 1
             for nm in names:
-                val, nxt = self.eval_expr(j, n)
+                val = None
+                nxt = j
+                tok = s[j] if j < n else None
+                tok2 = s[j + 1] if j + 1 < n else None
+                if (tok is not None and tok.kind == "name" and self.env.get(tok.text) is GAME
+                        and (tok2 is None or not (tok2.kind == "op" and tok2.text in (".", ":", "(", "[")))):
+                    val, nxt = GAME, j + 1
+                else:
+                    val, nxt = self.eval_expr(j, n)
                 if isinstance(val, str) or val is GAME:
                     self.env[nm] = val
                 else:
@@ -789,6 +876,23 @@ class Rewriter:
                     i = c + 1
                     continue
 
+            # pcall(game.HttpGet, game, url) / pcall(game.HttpGetAsync, game, url)
+            if (t.text == "pcall" and not prev_dot and not prev_fn and nxt is not None
+                    and nxt.text == "(" and "pcall" not in self.user_defs):
+                c = self._match(i + 1)
+                if c is not None:
+                    args = self._split_args(i + 1, c)
+                    if args and len(args[0]) == 3:
+                        a0 = args[0]
+                        if (self.env.get(s[a0[0]].text) is GAME and s[a0[1]].text == "."
+                                and s[a0[2]].text in ("HttpGet", "HttpGetAsync", "HttpPost")):
+                            method = s[a0[2]].text
+                            url_idx = 2 if (len(args) > 2 and self._arg_is_game(args[1])) else 1
+                            body_idx = (url_idx + 1) if method == "HttpPost" else None
+                            if self._handle_pcall_http(i, i + 1, c, method, url_idx, body_idx):
+                                i = c + 1
+                                continue
+
             # global HttpGet / HttpGetAsync / HttpPost / request / http_request
             if (t.text in ("HttpGet", "HttpGetAsync", "HttpPost", "request", "http_request")
                     and not prev_dot and not prev_fn and nxt is not None and nxt.text == "("
@@ -814,14 +918,21 @@ class Rewriter:
                     i = c + 1
                     continue
 
-            # <gameAlias>:HttpGet(...) / :HttpPost(...)
+            # <gameAlias>:HttpGet(...) / game.HttpGet(game, ...) / :HttpPost(...)
             if (self.env.get(t.text) is GAME and nxt is not None and nxt.kind == "op"
-                    and nxt.text == ":" and nxt2 is not None
+                    and nxt.text in (":", ".") and nxt2 is not None
                     and nxt2.text in ("HttpGet", "HttpGetAsync", "HttpPost") and i + 3 < n
                     and s[i + 3].text == "("):
                 c = self._match(i + 3)
                 if c is not None:
-                    if nxt2.text == "HttpPost":
+                    if nxt.text == ".":
+                        args = self._split_args(i + 3, c)
+                        has_game = len(args) > 1 and self._arg_is_game(args[0])
+                        if nxt2.text == "HttpPost":
+                            self._handle_http_post(i, i + 3, c, True, 1 if has_game else 0, 2 if has_game else 1)
+                        else:
+                            self._handle_http_get(i, i + 3, c, True, 1 if has_game else 0)
+                    elif nxt2.text == "HttpPost":
                         self._handle_http_post(i, i + 3, c, True)
                     else:
                         self._handle_http_get(i, i + 3, c, True)
@@ -857,5 +968,91 @@ class Rewriter:
         return "".join(out), meta
 
 
+def _lp_config_literal(source):
+    m = re.search(r"local\s+_LP_CONFIG\s*=\s*\{", source)
+    if not m:
+        return None
+    start = source.find("{", m.start())
+    depth = 0
+    quote = None
+    i = start
+    n = len(source)
+    while i < n:
+        ch = source[i]
+        if quote is not None:
+            if ch == "\\":
+                i += 2
+                continue
+            if ch == quote:
+                quote = None
+        elif ch in ('"', "'"):
+            quote = ch
+        elif ch == "{":
+            depth += 1
+        elif ch == "}":
+            depth -= 1
+            if depth == 0:
+                return source[start:i + 1]
+        i += 1
+    return None
+
+
+def _luaprotect_preprocess(source):
+    """Inline the runner of a LuaProtect loader stub so it runs without runtime HTTP."""
+    if ("_LP_CONFIG" not in source or "_LP_RUNNER_CONFIG" not in source
+            or "loadstring(_s)" not in source or "game.HttpGet, game," not in source):
+        return None
+    hm = re.search(r'local\s+_h\s*,\s*_n\s*=\s*"([0-9a-fA-F]+)"\s*,\s*(\d+)', source)
+    hm2 = re.search(r'local\s+_H\s*=\s*"([0-9a-fA-F]{64})"', source)
+    if not hm or not hm2:
+        return None
+    cfg = _lp_config_literal(source)
+    if not cfg:
+        return None
+    hostm = re.search(r'HOST_URL\s*=\s*"([^"]+)"', source)
+    host = (hostm.group(1) if hostm else "https://cdn.luaprotect.dev").rstrip("/")
+    h = hm.group(1)
+    expected_len = int(hm.group(2))
+    expected_hash = hm2.group(1).lower()
+    url = host + "/api/runner-body/" + h
+    try:
+        resp = http_fetch(url, method="GET")
+        if resp["status"] != 200:
+            raise FetchError("HTTP %d" % resp["status"])
+        body = resp["body"]
+        raw = body.encode("utf-8", "replace")
+        if expected_len > 0 and len(raw) != expected_len:
+            raise FetchError("runner size %d != %d" % (len(raw), expected_len))
+        if hashlib.sha256(raw).hexdigest() != expected_hash:
+            raise FetchError("runner hash mismatch")
+    except FetchError as ex:
+        msg = "GET(%s) failed: %s" % (url, ex)
+        out = "__haumea_raise(%s)\n" % lua_quote(msg)
+        return out, {
+            "fetches": 1, "failed": 1, "errors": [msg], "unresolved": [],
+            "needs_game_proxy": False, "notes": ["ERR " + msg],
+        }
+    preamble = (
+        "do\n"
+        "  local _LP_CONFIG = " + cfg + "\n"
+        "  _LP_RUNNER_CONFIG = _LP_CONFIG\n"
+        "  if typeof(getgenv) == \"function\" then pcall(function() getgenv()._LP_RUNNER_CONFIG = _LP_CONFIG end) end\n"
+        "  if typeof(shared) == \"table\" then pcall(function() shared._LP_RUNNER_CONFIG = _LP_CONFIG end) end\n"
+        "  if typeof(_G) == \"table\" then pcall(function() _G._LP_RUNNER_CONFIG = _LP_CONFIG end) end\n"
+        "  if typeof(getrenv) == \"function\" then pcall(function() getrenv()._LP_RUNNER_CONFIG = _LP_CONFIG end) end\n"
+        "end\n"
+    )
+    out = preamble + body + "\n"
+    return out, {
+        "fetches": 2, "failed": 0, "errors": [], "unresolved": [],
+        "needs_game_proxy": False,
+        "notes": ["luaprotect runner inlined (%d bytes)" % len(raw)],
+    }
+
+
 def preprocess(source, depth=0):
+    lp = _luaprotect_preprocess(source)
+    if lp is not None:
+        return lp
     return Rewriter(source, depth=depth).run()
+
