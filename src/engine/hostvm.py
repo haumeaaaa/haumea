@@ -12,6 +12,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import uuid
 
@@ -22,6 +23,9 @@ if ENGINE not in sys.path:
 LUAU = os.path.join(ENGINE, "tools", "luau.exe")
 MAX_SOURCE_BYTES = 12 * 1024 * 1024
 RUN_TIMEOUT = 7.0
+# A hub that is already running (menu loop, render task) never returns from the
+# final round. Stop it once its output goes quiet instead of burning RUN_TIMEOUT.
+ROUND_IDLE = 1.5
 TOTAL_BUDGET = 55.0
 MAX_ROUNDS = 20
 MAX_FETCH_PER_URL = 2
@@ -885,6 +889,50 @@ log("RESULT", __main_ok and "1" or "0", hx(tostring(__main_err or "")))
 '''
 
 
+def _run_luau(cmd, timeout, idle=ROUND_IDLE):
+    """Run the Luau harness, killing it on timeout or after `idle` seconds of silence."""
+    proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    out_chunks = []
+    err_chunks = []
+    last = [time.time()]
+
+    def pump(stream, chunks, mark):
+        try:
+            while True:
+                line = stream.readline()
+                if not line:
+                    break
+                chunks.append(line)
+                if mark:
+                    last[0] = time.time()
+        except Exception:
+            pass
+
+    tout = threading.Thread(target=pump, args=(proc.stdout, out_chunks, True), daemon=True)
+    terr = threading.Thread(target=pump, args=(proc.stderr, err_chunks, False), daemon=True)
+    tout.start()
+    terr.start()
+    deadline = time.time() + timeout
+    timed_out = False
+    while proc.poll() is None:
+        now = time.time()
+        if now >= deadline or (now - last[0]) >= idle:
+            timed_out = True
+            try:
+                proc.kill()
+            except Exception:
+                pass
+            break
+        time.sleep(0.02)
+    try:
+        proc.wait(timeout=2.0)
+    except Exception:
+        pass
+    tout.join(1.0)
+    terr.join(1.0)
+    return b"".join(out_chunks), b"".join(err_chunks), timed_out
+
+
 def _parse_luau_out(raw):
     """Parse stdout bytes into (requests, misses, loadstrings, result, ls_err)."""
     reqs = []
@@ -995,15 +1043,7 @@ def resolve(source, budget=None, debug=False, place_id=142823291):
             with open(script_path, "w", encoding="utf-8", newline="\n") as f:
                 f.write(code)
             remain = max(1.0, total_budget - (time.time() - started))
-            timed_out = False
-            try:
-                proc = subprocess.run([LUAU, script_path], capture_output=True, timeout=min(RUN_TIMEOUT, remain))
-                raw = proc.stdout
-                stderr = proc.stderr
-            except subprocess.TimeoutExpired as ex:
-                raw = ex.stdout or b""
-                stderr = ex.stderr or b""
-                timed_out = True
+            raw, stderr, timed_out = _run_luau([LUAU, script_path], min(RUN_TIMEOUT, remain))
             reqs, misses, lss, result, ls_errors = _parse_luau_out(raw)
             if lss and len(lss) >= len(last_ls):
                 last_ls = lss

@@ -6,15 +6,14 @@ using System.Windows.Media.Imaging;
 
 namespace Haumea.Services;
 
-// Freeze-frame cover shown over the Roblox window while the engine hides it
-// to run the ESC/menu sequence. The player keeps seeing the game instead of
-// the window disappearing from the desktop/taskbar, and the ESC menu stays
-// out of sight underneath the cover. The cover is click-through, never takes
-// focus, and is inserted directly above Roblox in z-order so other windows
-// (including Haumea) still draw over it.
+// Freeze-frame cover shown over the Roblox window while the engine runs the
+// ESC/menu sequence. The Roblox window stays visible (no hide/restore), so
+// send_esc brings it to the foreground and the ESC menu opens; the cover is
+// topmost, click-through and never takes focus, so it stays over Roblox even
+// when Roblox is the foreground window.
 public sealed class InjectVeil : IDisposable
 {
-    private const int GW_HWNDPREV = 3;
+    private static readonly IntPtr HWND_TOPMOST = new IntPtr(-1);
     private const int WS_EX_TRANSPARENT = 0x00000020;
     private const int WS_EX_TOOLWINDOW = 0x00000080;
     private const int WS_EX_NOACTIVATE = 0x08000000;
@@ -64,8 +63,7 @@ public sealed class InjectVeil : IDisposable
             using (DrawingContext dc = visual.RenderOpen())
                 dc.DrawImage(frame, new Rect(0, 0, width, height));
             source.RootVisual = visual;
-            IntPtr above = GetWindow(hwnd, GW_HWNDPREV);
-            SetWindowPos(source.Handle, above, rect.Left, rect.Top, width, height, SWP_NOACTIVATE | SWP_SHOWWINDOW);
+            SetWindowPos(source.Handle, HWND_TOPMOST, rect.Left, rect.Top, width, height, SWP_NOACTIVATE | SWP_SHOWWINDOW);
             return new InjectVeil { _source = source };
         }
         catch
@@ -150,9 +148,6 @@ public sealed class InjectVeil : IDisposable
 
     [DllImport("user32.dll")]
     private static extern int ReleaseDC(IntPtr hwnd, IntPtr hdc);
-
-    [DllImport("user32.dll")]
-    private static extern IntPtr GetWindow(IntPtr hwnd, int cmd);
 
     [DllImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]

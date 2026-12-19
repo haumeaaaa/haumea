@@ -7,6 +7,8 @@ import hashlib
 import os
 import re
 import socket
+import threading
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -185,8 +187,26 @@ def decode_lua_string(raw):
 
 
 def lua_string(value):
-    """Render arbitrary text as a safe Lua long string literal."""
+    """Render arbitrary text as a safe Luau string literal."""
     s = value.replace("\r\n", "\n").replace("\r", "\n")
+    if "\x00" in s:
+        # Luau rejects NUL bytes inside long strings; fall back to an escaped short string.
+        out = []
+        for ch in s:
+            o = ord(ch)
+            if ch == "\\":
+                out.append("\\\\")
+            elif ch == '"':
+                out.append('\\"')
+            elif ch == "\n":
+                out.append("\\n")
+            elif ch == "\r":
+                out.append("\\r")
+            elif o < 0x20 or o == 0x7F:
+                out.append("\\x%02x" % o)
+            else:
+                out.append(ch)
+        return '"' + "".join(out) + '"'
     level = 0
     while True:
         close = "]" + "=" * level + "]"
@@ -196,6 +216,56 @@ def lua_string(value):
     opening = "[" + "=" * level + "["
     prefix = "\n" if s.startswith("\n") else ""
     return opening + prefix + s + close
+
+
+_URL_TEMPLATE_RE = re.compile(r"%[0-9.]*[sdifgexX]")
+_PREFETCH_URL_RE = re.compile(r"https?://[^\s\"'<>\\^`{}|]+")
+_PREFETCH_LIMIT = 32
+
+
+def _is_fetchable_url(url):
+    if not isinstance(url, str) or not url.startswith(("http://", "https://")):
+        return False
+    return not _URL_TEMPLATE_RE.search(url)
+
+
+def _prefetch_urls(source):
+    """Warm the fetch cache for literal URLs in parallel while the rewriter walks the source."""
+    scan = re.sub(r"--[^\n]*", "", source)
+    urls = []
+    seen = set()
+    for m in _PREFETCH_URL_RE.finditer(scan):
+        u = m.group(0).rstrip(".,;:)]}")
+        if not _is_fetchable_url(u) or len(u) > 600 or u in seen:
+            continue
+        seen.add(u)
+        urls.append(u)
+        if len(urls) >= _PREFETCH_LIMIT:
+            break
+    if not urls:
+        return
+
+    def one(url, key, ev):
+        try:
+            try:
+                resp = _http_fetch_raw(url)
+            except Exception as ex:
+                _FETCH_MEMO[key] = ("err", str(ex))
+            else:
+                _FETCH_MEMO[key] = ("ok", resp)
+        finally:
+            ev.set()
+            with _FETCH_LOCK:
+                _FETCH_INFLIGHT.pop(key, None)
+
+    for u in urls:
+        key = ("GET", u, None, ())
+        with _FETCH_LOCK:
+            if key in _FETCH_MEMO or key in _FETCH_INFLIGHT:
+                continue
+            ev = threading.Event()
+            _FETCH_INFLIGHT[key] = ev
+        threading.Thread(target=one, args=(u, key, ev), daemon=True).start()
 
 
 def lua_quote(value):
@@ -208,6 +278,8 @@ class FetchError(Exception):
 
 
 _FETCH_MEMO = {}
+_FETCH_INFLIGHT = {}
+_FETCH_LOCK = threading.Lock()
 
 
 def http_fetch(url, method="GET", headers=None, body=None, timeout=FETCH_TIMEOUT):
@@ -224,6 +296,15 @@ def http_fetch(url, method="GET", headers=None, body=None, timeout=FETCH_TIMEOUT
         if kind == "ok":
             return val
         raise FetchError(val)
+    with _FETCH_LOCK:
+        ev = _FETCH_INFLIGHT.get(mkey)
+    if ev is not None:
+        ev.wait(min(timeout, 10.0))
+        if mkey in _FETCH_MEMO:
+            kind, val = _FETCH_MEMO[mkey]
+            if kind == "ok":
+                return val
+            raise FetchError(val)
     try:
         resp = _http_fetch_raw(url, method=method, headers=headers, body=body, timeout=timeout)
     except FetchError as ex:
@@ -376,6 +457,7 @@ class Rewriter:
         self.toks = tokenize(source)
         self.sig = [t for t in self.toks if t.kind not in ("ws", "comment")]
         self.fn_depth_at = self._compute_fn_depth()
+        self.block_depth_at = self._compute_block_depth()
         self.func_defs = func_defs if func_defs is not None else self._collect_functions()
         self.spec_stack = tuple(spec_stack or ())
         self.track_returns = track_returns
@@ -434,6 +516,52 @@ class Rewriter:
                 if stack:
                     if stack.pop() == "function":
                         fn -= 1
+        return out
+
+    def _compute_block_depth(self):
+        """Nesting depth of conditional/loop blocks per token (function closures don't count).
+
+        Only depth-0 bindings are safe to record: an assignment inside an `if` branch
+        is conditional at runtime, so treating it as unconditional clobbers the value
+        fetched earlier (e.g. an error fallback overwriting a real HTTP response).
+        """
+        s = self.sig
+        out = [0] * len(s)
+        stack = []
+        cond = 0
+        pending_do = False
+        for i, t in enumerate(s):
+            out[i] = cond
+            if t.kind != "name":
+                continue
+            w = t.text
+            if w in ("for", "while"):
+                stack.append("control")
+                cond += 1
+                pending_do = True
+            elif w == "do":
+                if pending_do:
+                    pending_do = False
+                else:
+                    stack.append("control")
+                    cond += 1
+            elif w == "if":
+                stack.append("control")
+                cond += 1
+            elif w == "repeat":
+                stack.append("repeat")
+                cond += 1
+            elif w == "until":
+                if stack and stack[-1] == "repeat":
+                    stack.pop()
+                    cond -= 1
+                    out[i] = cond
+            elif w == "function":
+                stack.append("fn")
+            elif w == "end":
+                if stack:
+                    if stack.pop() == "control":
+                        cond -= 1
         return out
 
     def _function_end(self, start_i):
@@ -994,12 +1122,14 @@ class Rewriter:
     def _resolve_url(self, arg, soft_allowed=True):
         start = arg[0]
         limit = arg[-1] + 1
-        url, _ = self.eval_expr(start, limit)
-        if isinstance(url, str):
-            return url, False
+        url, nxt = self.eval_expr(start, limit)
+        if isinstance(url, str) and nxt == limit:
+            # A format template ("...%s...") or relative path is not a final URL:
+            # leave the call unresolved so the script builds it at runtime.
+            return (url, False) if _is_fetchable_url(url) else (None, False)
         if soft_allowed:
             prefix = self._eval_url_prefix(start, limit)
-            if prefix:
+            if prefix and _is_fetchable_url(prefix):
                 self.soft_urls.add(prefix)
                 return prefix, True
         return None, False
@@ -1181,7 +1311,7 @@ class Rewriter:
             if isinstance(tbl.get(k), str):
                 url = tbl[k]
                 break
-        if not url:
+        if not isinstance(url, str) or not _is_fetchable_url(url):
             self._mark_unresolved(False, call_name)
             return None
         method = "GET"
@@ -1276,8 +1406,8 @@ class Rewriter:
         if not args or not args[0]:
             self.unresolved.add("loadstring")
             return
-        code, _ = self.eval_expr(args[0][0], args[0][-1] + 1)
-        if not isinstance(code, str):
+        code, nxt = self.eval_expr(args[0][0], args[0][-1] + 1)
+        if not isinstance(code, str) or nxt != args[0][-1] + 1:
             self.unresolved.add("loadstring")
             return
         code = code.lstrip("\ufeff")
@@ -1373,7 +1503,18 @@ class Rewriter:
                 continue
 
             if t.text == "local":
-                self._track_local(i)
+                if self.block_depth_at[i] == 0:
+                    self._track_local(i)
+                else:
+                    # Declared inside a conditional/loop block: not a stable value.
+                    j = i + 1
+                    while j < n and s[j].kind == "name":
+                        self.env.pop(s[j].text, None)
+                        j += 1
+                        if j < n and s[j].text == ",":
+                            j += 1
+                            continue
+                        break
                 i += 1
                 continue
 
@@ -1401,8 +1542,11 @@ class Rewriter:
 
             # plain assignment at statement level: env tracking / game alias
             if nxt is not None and nxt.kind == "op" and nxt.text == "=" and self._stmt_start(i):
-                val, _nxt = self._eval_rhs(i + 2, n)
-                self._bind_env(t.text, val)
+                if self.block_depth_at[i] == 0:
+                    val, _nxt = self._eval_rhs(i + 2, n)
+                    self._bind_env(t.text, val)
+                else:
+                    self.env.pop(t.text, None)
 
             # loadstring(...)
             if (t.text == "loadstring" and not prev_dot and not prev_fn and nxt is not None
@@ -1728,6 +1872,7 @@ def preprocess(source, depth=0):
     lp = _luaprotect_preprocess(source)
     if lp is not None:
         return lp
+    _prefetch_urls(source)
     out, meta = Rewriter(source, depth=depth).run()
     if depth == 0 and _needs_hostvm(out, meta):
         out, meta = _preprocess_with_hostvm(source, out, meta, depth)

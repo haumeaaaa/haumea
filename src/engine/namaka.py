@@ -581,49 +581,13 @@ def find_roblox_hwnd(pid):
     return res[0][1] if res else None
 
 
-SW_HIDE = 0
-SW_SHOWMAXIMIZED = 3
-SW_SHOWMINNOACTIVE = 7
-SW_SHOWNA = 8
-
-
 def read_window_state(hwnd):
-    """Capture (visible, minimized) so the Roblox window can be put back as it was."""
+    """Capture (visible, minimized) so the Roblox window state can be inspected after inject."""
     return bool(u32.IsWindowVisible(hwnd)), bool(u32.IsIconic(hwnd))
 
 
-def hide_window(hwnd):
-    """Hide a visible Roblox window without activating it. Returns True if hidden by us."""
-    if not hwnd:
-        return False
-    if not u32.IsWindowVisible(hwnd):
-        return False
-    u32.ShowWindow(hwnd, SW_HIDE)
-    deadline = time.time() + 0.5
-    while time.time() < deadline and u32.IsWindowVisible(hwnd):
-        time.sleep(0.02)
-    return not bool(u32.IsWindowVisible(hwnd))
-
-
-def restore_window(hwnd, was_minimized, was_maximized=False):
-    """Show the hidden window again in its previous show state without activating it."""
-    if not hwnd:
-        return False
-    u32.ShowWindow(hwnd, SW_SHOWMINNOACTIVE if was_minimized else SW_SHOWNA)
-    deadline = time.time() + 0.5
-    while time.time() < deadline and not u32.IsWindowVisible(hwnd):
-        time.sleep(0.02)
-    if not u32.IsWindowVisible(hwnd):
-        return False
-    # SW_SHOWNA keeps the last placement; make sure a maximized window comes back maximized.
-    if was_maximized and not was_minimized and not u32.IsZoomed(hwnd):
-        u32.ShowWindow(hwnd, SW_SHOWMAXIMIZED)
-        time.sleep(0.05)
-    return bool(u32.IsWindowVisible(hwnd))
-
-
 def restore_foreground(orig_fg, hwnd, was_visible, was_minimized):
-    """Return focus to the window that owned it before the hidden ESC sequence."""
+    """Return focus to the window that owned it before the ESC sequence."""
     try:
         if not orig_fg or not u32.IsWindow(orig_fg):
             return False
@@ -656,7 +620,7 @@ def restore_foreground(orig_fg, hwnd, was_visible, was_minimized):
 
 
 def send_esc(pid, hwnd=None, restore_fg=True):
-    """Press ESC on the Roblox window (which stays hidden during injection)."""
+    """Press ESC on the Roblox window (the HUD veil covers the menu while it is visible)."""
     if hwnd is None:
         hwnd = find_roblox_hwnd(pid)
     if not hwnd:
@@ -738,7 +702,7 @@ def toggle_menu(pid, hwnd, want_open, tries=2, settle=1.6, restore_fg=True):
 
 
 def ensure_menu_closed(pid, hwnd, rounds=2, tries=3, settle=1.2):
-    """Close the Roblox menu while the window is hidden; True only when observed closed."""
+    """Close the Roblox menu; True only when observed closed."""
     for _ in range(max(1, rounds)):
         state = menu_state()
         if state is False:
@@ -791,6 +755,9 @@ def find_markers(cg, token):
     return start, done, err_raw, err_msg
 
 
+DONE_GRACE = 0.8
+
+
 def inject(pid, source, target_addr, target_name="", token=None, wait_start=5.0, wait_done=8.0, close_menu=True,
            prepared=False, compat_meta=None):
     t_all = time.time()
@@ -822,22 +789,17 @@ def inject(pid, source, target_addr, target_name="", token=None, wait_start=5.0,
     if not hwnd:
         raise RuntimeError("Roblox main window not found")
     win_visible, win_minimized = read_window_state(hwnd)
-    win_maximized = bool(u32.IsZoomed(hwnd))
     orig_fg = u32.GetForegroundWindow()
 
     res = dict(token=token, target=target_addr, target_name=target_name, container_len=len(container),
                started=False, done=False, err_raw=None, err_msg=None)
     if not win_visible:
         res["window_was_hidden"] = True
-    hidden_by_us = False
     try:
-        # The menu require only happens when ESC toggles FoundationOverlay, so the
-        # Roblox window stays hidden for the whole open/observe/close sequence:
-        # the player never sees the ESC menu. A hidden window still accepts the
-        # foreground ESC (focus is given with SetForegroundWindow + AttachThreadInput).
-        hidden_by_us = hide_window(hwnd)
-        if hidden_by_us:
-            res["window_hidden"] = True
+        # The Roblox window stays visible the whole time (no SW_HIDE, nothing
+        # vanishes from the desktop/taskbar). The ESC menu is pressed in front
+        # of the player, so the HUD keeps a topmost freeze-frame veil over it
+        # for the duration of inject.
         try:
             if menu_state() is True:
                 ensure_menu_closed(pid, hwnd, rounds=1, tries=2)
@@ -854,6 +816,7 @@ def inject(pid, source, target_addr, target_name="", token=None, wait_start=5.0,
         done_found = False
         res["menu_ok"] = toggle_menu(pid, hwnd, True, restore_fg=False)
         retried = False
+        grace_deadline = None
         while time.time() < deadline:
             try:
                 cg2 = read_coregui()
@@ -863,11 +826,17 @@ def inject(pid, source, target_addr, target_name="", token=None, wait_start=5.0,
             if s is not None and not start_found:
                 start_found = True
                 res["start_latency"] = time.time() - t_esc
+                # A script that finishes synchronously sets the done marker right
+                # after start. Hubs keep running in their own thread and never set
+                # it, so don't burn the full wait_done timeout on them.
+                grace_deadline = time.time() + DONE_GRACE
             if d is not None:
                 done_found = True
                 res["done_latency"] = time.time() - t_esc
                 res["err_raw"] = raw
                 res["err_msg"] = msg
+                break
+            if start_found and grace_deadline is not None and time.time() >= grace_deadline:
                 break
             if s is None and not retried and not start_found and (time.time() - t_esc) > 2.4:
                 # The first ESC may have been lost (wrong foreground). Reopen only
@@ -893,8 +862,8 @@ def inject(pid, source, target_addr, target_name="", token=None, wait_start=5.0,
         if close_menu:
             try:
                 # Give the freshly opened overlay a beat to settle, then close it
-                # while the window is still hidden and confirm the state.
-                time.sleep(0.2)
+                # and confirm the observed state.
+                time.sleep(0.1)
                 res["menu_closed"] = ensure_menu_closed(pid, hwnd)
                 if not res["menu_closed"]:
                     res.setdefault("close_err", "Roblox menu still open after ESC retries")
@@ -903,12 +872,6 @@ def inject(pid, source, target_addr, target_name="", token=None, wait_start=5.0,
                 res["close_err"] = str(ex)
         else:
             res["menu_closed"] = menu_state() is False
-        if hidden_by_us:
-            try:
-                if restore_window(hwnd, win_minimized, win_maximized):
-                    res["window_restored"] = True
-            except Exception as ex:
-                res["window_err"] = str(ex)
         try:
             restore_foreground(orig_fg, hwnd, win_visible, win_minimized)
         except Exception:
