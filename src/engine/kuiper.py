@@ -6,6 +6,10 @@ k32.OpenProcess.restype = wt.HANDLE
 k32.OpenProcess.argtypes = [wt.DWORD, wt.BOOL, wt.DWORD]
 k32.ReadProcessMemory.argtypes = [wt.HANDLE, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_size_t, ctypes.POINTER(ctypes.c_size_t)]
 k32.ReadProcessMemory.restype = wt.BOOL
+k32.WriteProcessMemory.argtypes = [wt.HANDLE, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_size_t, ctypes.POINTER(ctypes.c_size_t)]
+k32.WriteProcessMemory.restype = wt.BOOL
+k32.VirtualProtectEx.argtypes = [wt.HANDLE, ctypes.c_void_p, ctypes.c_size_t, wt.DWORD, ctypes.POINTER(wt.DWORD)]
+k32.VirtualProtectEx.restype = wt.BOOL
 k32.CloseHandle.argtypes = [wt.HANDLE]
 k32.CreateToolhelp32Snapshot.argtypes = [wt.DWORD, wt.DWORD]
 k32.CreateToolhelp32Snapshot.restype = wt.HANDLE
@@ -23,6 +27,9 @@ OFF_CHILDREN = 0x70
 OFF_EMBEDDED = 0x120
 OFF_MODULE_STATE = 0x130
 OFF_CLASS_NAME = 8
+# EnableLoadModule FFlag entry in .data (c1f9): { u8 flag; 7 pad; const char* name; size_t len }
+LOADMODULE_FLAG_RVA = 0x86BF358
+LOADMODULE_NAME = b"EnableLoadModule"
 
 PID = 0
 h = None
@@ -189,3 +196,166 @@ def walk_all(root, max_depth=40, limit=20000):
                 nm = ch.name or "?"
                 stack.append((ch, depth + 1, path + "/" + nm))
     return out
+
+
+# --- EnableLoadModule flag (unlocks debug.loadmodule for require bypass) ---
+
+MEM_COMMIT = 0x1000
+PAGE_GUARD = 0x100
+PAGE_READWRITE = 0x04
+PAGE_READONLY = 0x02
+READABLE_PROTECT = (0x02, 0x04, 0x08, 0x20, 0x40, 0x80)
+
+
+class _MBI(ctypes.Structure):
+    _fields_ = [("BaseAddress", ctypes.c_void_p), ("AllocationBase", ctypes.c_void_p),
+                ("AllocationProtect", wt.DWORD), ("RegionSize", ctypes.c_size_t),
+                ("State", wt.DWORD), ("Protect", wt.DWORD), ("Type", wt.DWORD)]
+
+
+k32.VirtualQueryEx.argtypes = [wt.HANDLE, ctypes.c_void_p, ctypes.POINTER(_MBI), ctypes.c_size_t]
+k32.VirtualQueryEx.restype = ctypes.c_size_t
+
+
+def rmem_safe(addr, size):
+    """Read a range that may span unreadable pages; unreadable parts read as zero."""
+    out = bytearray(size)
+    cur = addr
+    end = addr + size
+    while cur < end:
+        mbi = _MBI()
+        if not k32.VirtualQueryEx(h, ctypes.c_void_p(cur), ctypes.byref(mbi), ctypes.sizeof(mbi)):
+            break
+        base = mbi.BaseAddress or 0
+        rs = mbi.RegionSize
+        if not rs or base + rs <= cur:
+            break
+        seg_end = min(end, base + rs)
+        prot = mbi.Protect & 0xFF
+        if mbi.State == MEM_COMMIT and prot in READABLE_PROTECT and not (mbi.Protect & PAGE_GUARD):
+            d = rmem(cur, seg_end - cur)
+            if d:
+                off = cur - addr
+                out[off:off + len(d)] = d
+        cur = seg_end
+    return bytes(out)
+
+
+def _wbyte(addr, val):
+    buf = ctypes.create_string_buffer(bytes([val]), 1)
+    wr = ctypes.c_size_t(0)
+    if k32.WriteProcessMemory(h, ctypes.c_void_p(addr), buf, 1, ctypes.byref(wr)) and wr.value == 1:
+        return True
+    old = wt.DWORD(0)
+    if not k32.VirtualProtectEx(h, ctypes.c_void_p(addr), 1, PAGE_READWRITE, ctypes.byref(old)):
+        return False
+    ok = k32.WriteProcessMemory(h, ctypes.c_void_p(addr), buf, 1, ctypes.byref(wr)) and wr.value == 1
+    rest = wt.DWORD(0)
+    k32.VirtualProtectEx(h, ctypes.c_void_p(addr), 1, old.value if old.value else PAGE_READWRITE, ctypes.byref(rest))
+    return bool(ok)
+
+
+def _pe_sections(base):
+    raw = rmem(base + 0x3C, 4)
+    if not raw or len(raw) < 4:
+        return []
+    e_lfanew = struct.unpack("<I", raw)[0]
+    hdr = rmem(base + e_lfanew, 24)
+    if not hdr or len(hdr) < 24 or hdr[:4] != b"PE\x00\x00":
+        return []
+    nsec = struct.unpack_from("<H", hdr, 6)[0]
+    optsz = struct.unpack_from("<H", hdr, 20)[0]
+    tbl = rmem(base + e_lfanew + 24 + optsz, 40 * nsec)
+    out = []
+    if not tbl:
+        return out
+    for i in range(nsec):
+        e = tbl[i * 40:(i + 1) * 40]
+        if len(e) < 40:
+            break
+        name = e[:8].split(b"\x00")[0].decode("latin1", "replace")
+        vsize, rva = struct.unpack_from("<II", e, 8)
+        chars = struct.unpack_from("<I", e, 36)[0]
+        if vsize > 0:
+            out.append((name, base + rva, vsize, chars))
+    return out
+
+
+def _find_all(buf, needle, limit=16):
+    out = []
+    pos = 0
+    while len(out) < limit:
+        i = buf.find(needle, pos)
+        if i < 0:
+            break
+        out.append(i)
+        pos = i + 1
+    return out
+
+
+def _valid_flag_entry(flag_va, str_va):
+    tag = rmem(flag_va, 24)
+    if not tag or len(tag) < 24:
+        return False
+    if tag[0] not in (0, 1) or tag[1:8] != b"\x00" * 7:
+        return False
+    p, ln = struct.unpack_from("<QQ", tag, 8)
+    if p != str_va or ln != len(LOADMODULE_NAME):
+        return False
+    nm = rmem(p, ln + 1)
+    return nm == LOADMODULE_NAME + b"\x00"
+
+
+def locate_loadmodule_flag(base=None):
+    """Return the VA of the EnableLoadModule flag byte, or None."""
+    base = base or get_base()
+    if not base:
+        return None
+    fast = base + LOADMODULE_FLAG_RVA
+    tag = rmem(fast, 24)
+    if tag and len(tag) == 24 and tag[0] in (0, 1):
+        p = struct.unpack_from("<Q", tag, 8)[0]
+        if p and _valid_flag_entry(fast, p):
+            return fast
+    namez = LOADMODULE_NAME + b"\x00"
+    sections = _pe_sections(base)
+    str_vas = []
+    for name, va, vsize, chars in sections:
+        low = name.lower()
+        if low in (".text", ".rsrc", ".reloc"):
+            continue
+        buf = rmem_safe(va, min(vsize, 0x4000000))
+        for off in _find_all(buf, namez, 16):
+            str_vas.append(va + off)
+    if not str_vas:
+        return None
+    for name, va, vsize, chars in sections:
+        low = name.lower()
+        if low in (".text", ".rsrc", ".reloc") or not (chars & 0x80000000):
+            continue
+        buf = rmem_safe(va, min(vsize, 0x4000000))
+        for sva in str_vas:
+            pat = struct.pack("<Q", sva)
+            for off in _find_all(buf, pat, 16):
+                cand = va + off - 8
+                if _valid_flag_entry(cand, sva):
+                    return cand
+    return None
+
+
+def enable_loadmodule(base=None):
+    """Set the EnableLoadModule FFlag byte to 1 so debug.loadmodule works. Idempotent."""
+    if not h:
+        return False
+    base = base or get_base()
+    if not base:
+        return False
+    flag = locate_loadmodule_flag(base)
+    if flag is None:
+        return False
+    cur = rmem(flag, 1)
+    if cur == b"\x01":
+        return True
+    if not _wbyte(flag, 1):
+        return False
+    return rmem(flag, 1) == b"\x01"

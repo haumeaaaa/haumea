@@ -395,6 +395,36 @@ def wrap_source(user_source, token, compat_meta=None):
         '__haumea_env.http_request = http_request\n'
         '__haumea_env.syn = syn\n'
         '__haumea_env.http = http\n'
+        # require shim: CoreGui ModuleScripts run as RobloxScript, so a plain
+        # require of a game ModuleScript fails with "Cannot require a
+        # non-RobloxScript module from a RobloxScript". debug.loadmodule builds
+        # the module chunk in a proper script env; we run it, wire nested
+        # requires to the same shim and cache the returned value.
+        'local __haumea_real_require = require\n'
+        'local __haumea_dlm = nil\n'
+        'if type(debug) == "table" and type(debug.loadmodule) == "function" then __haumea_dlm = debug.loadmodule end\n'
+        'local __haumea_modcache = {}\n'
+        'local function __haumea_is_module_script(t)\n'
+        '  if type(t) ~= "userdata" then return false end\n'
+        '  local ok, r = pcall(function() return t:IsA("ModuleScript") end)\n'
+        '  return ok and r == true\n'
+        'end\n'
+        'local function __haumea_require(t)\n'
+        '  if __haumea_dlm and __haumea_is_module_script(t) then\n'
+        '    local c = __haumea_modcache[t]\n'
+        '    if c then return c[1] end\n'
+        '    local ok, f = pcall(__haumea_dlm, t)\n'
+        '    if ok and type(f) == "function" then\n'
+        '      local env = getfenv(f)\n'
+        '      if type(env) == "table" then env.require = __haumea_require end\n'
+        '      local r = f()\n'
+        '      __haumea_modcache[t] = {r}\n'
+        '      return r\n'
+        '    end\n'
+        '  end\n'
+        '  return __haumea_real_require(t)\n'
+        'end\n'
+        '__haumea_env.require = __haumea_require\n'
     )
     runtime_ls = compat_meta.get("runtime_ls") or []
     runtime_http = compat_meta.get("runtime_http") or []
@@ -767,6 +797,11 @@ def inject(pid, source, target_addr, target_name="", token=None, wait_start=5.0,
         raise RuntimeError("cannot open Roblox process %d" % pid)
     if token is None:
         token = "%06d" % random.randint(0, 999999)
+    loadmodule_on = False
+    try:
+        loadmodule_on = bool(R.enable_loadmodule())
+    except Exception:
+        loadmodule_on = False
     dm, cg, modules, pm = resolve_objects()
     e, rec = read_e(target_addr)
     orig_buf, orig_prev, orig_s1, orig_s2, orig_s3 = struct.unpack_from("<QQQQQ", rec, 0x18)
@@ -792,7 +827,7 @@ def inject(pid, source, target_addr, target_name="", token=None, wait_start=5.0,
     orig_fg = u32.GetForegroundWindow()
 
     res = dict(token=token, target=target_addr, target_name=target_name, container_len=len(container),
-               started=False, done=False, err_raw=None, err_msg=None)
+               started=False, done=False, err_raw=None, err_msg=None, loadmodule=loadmodule_on)
     if not win_visible:
         res["window_was_hidden"] = True
     try:

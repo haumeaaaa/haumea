@@ -98,7 +98,7 @@ def main():
                 place=place,
                 pool_left=len(candidates) - (1 if res.get("started") else 0))
     for key in ("window_was_hidden", "window_hidden", "window_restored", "retried", "menu_ok", "menu_closed",
-                "start_latency", "done_latency", "close_err", "window_err"):
+                "start_latency", "done_latency", "close_err", "window_err", "loadmodule"):
         if key in res:
             base[key] = res[key]
     if restore_err:
