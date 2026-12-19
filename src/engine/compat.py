@@ -1080,6 +1080,13 @@ class Rewriter:
         return self._newline_before(i)
 
     def _record_edit(self, start_i, close_i, replacement):
+        # A literal table/string cannot be indexed or called without parens:
+        # `request({...}).Body` -> `{...}.Body` is a Luau syntax error, so wrap
+        # the replacement when a suffix (`.x`, `:m()`, `[k]`) follows the call.
+        nxt = self.sig[close_i + 1] if close_i + 1 < len(self.sig) else None
+        if (nxt is not None and nxt.kind == "op" and nxt.text in (".", ":", "[")
+                and replacement.lstrip()[:1] in ('"', "'", "[", "{")):
+            replacement = "(" + replacement + ")"
         # A bare string / table / function literal is not a Lua statement, so a
         # rewritten standalone call (`request{...}`) gets a harmless local.
         if self._is_stmt_position(start_i) and replacement.lstrip()[:1] in ('"', "'", "[", "{", "("):
