@@ -6,7 +6,9 @@ import gzip
 import hashlib
 import os
 import re
+import socket
 import urllib.error
+import urllib.parse
 import urllib.request
 
 # Most script hosts (LuaProtect CDN, etc.) only answer requests that look like
@@ -231,7 +233,32 @@ def http_fetch(url, method="GET", headers=None, body=None, timeout=FETCH_TIMEOUT
     return resp
 
 
+_LOOPBACK_HOSTS = ("localhost", "127.0.0.1", "0.0.0.0", "::1", "[::1]")
+
+
+def _check_loopback(url):
+    """Script telemetry often points at a local executor API that is not running.
+
+    Windows drops loopback connects to closed ports until timeout, so probe with
+    a short socket connect instead of burning retries x FETCH_TIMEOUT.
+    """
+    try:
+        parts = urllib.parse.urlsplit(url)
+        host = (parts.hostname or "").lower()
+        if host not in _LOOPBACK_HOSTS:
+            return
+        port = parts.port or (443 if parts.scheme == "https" else 80)
+    except ValueError:
+        return
+    try:
+        with socket.create_connection((host, port), timeout=0.25):
+            return
+    except OSError:
+        raise FetchError("loopback endpoint unreachable: %s:%s" % (host, port))
+
+
 def _http_fetch_raw(url, method="GET", headers=None, body=None, timeout=FETCH_TIMEOUT):
+    _check_loopback(url)
     custom = {}
     if headers:
         for k, v in headers.items():
