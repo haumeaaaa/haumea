@@ -2,7 +2,7 @@
 
 **Kuiper Execution Suite** - um executor de scripts Luau para Roblox com visual espacial, editor multi-aba, busca integrada, execução automática e gerenciamento de múltiplas contas.
 
-O Haumea é **protegido por licença**: para usar é obrigatório ter uma **key oficial** e **fazer login** com nome e senha. As keys não são públicas nem geradas dentro do app - elas são emitidas pelo KeyForge (`keyforge/`), o servidor oficial de keys incluído neste repositório.
+O Haumea **não é gratuito e não funciona sem cadastro**: para usar é obrigatório ter uma **key oficial** e **fazer login** com nome e senha. As keys não são públicas nem geradas dentro do app - elas são emitidas pelo KeyForge (`keyforge/`), o servidor oficial de keys incluído neste repositório.
 
 ![Haumea - Orbit](docs/haumea_orbit.png)
 
