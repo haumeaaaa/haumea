@@ -9,25 +9,29 @@ public enum AuthMode
     Remote
 }
 
-// External authentication configuration. The public build starts in "open"
-// mode and needs no license service at all. A deployment that wants the
-// license gate enables it through environment variables (or a .env file):
-//   HAUMEA_AUTH_MODE=registry  + HAUMEA_AUTH_SECRET  (+ HAUMEA_AUTH_REGISTRY)
-//   HAUMEA_AUTH_MODE=remote    + HAUMEA_AUTH_URL
-// No secret or signing material is compiled into the application.
+// Authentication configuration.
+//
+// Release builds ALWAYS validate the signed local registry at
+// <data dir>/keys.json with the ECDSA public key embedded in the app. Auth
+// environment variables and .env overrides are compiled out of Release, so
+// removing or editing configuration can never unlock the workspace.
+//
+// Debug builds keep the development switches (open/remote + HAUMEA_AUTH_*):
+//   HAUMEA_AUTH_MODE=open       workspace without license gate (dev only)
+//   HAUMEA_AUTH_MODE=registry   signed local registry (default)
+//   HAUMEA_AUTH_MODE=remote     HTTP license API at HAUMEA_AUTH_URL (dev only)
 public static class AuthConfig
 {
     public const string ModeVariable = "HAUMEA_AUTH_MODE";
-    public const string SecretVariable = "HAUMEA_AUTH_SECRET";
     public const string RegistryVariable = "HAUMEA_AUTH_REGISTRY";
     public const string UrlVariable = "HAUMEA_AUTH_URL";
     public const string EnvFileVariable = "HAUMEA_ENV_FILE";
+    private const string LegacySecretVariable = "HAUMEA_AUTH_SECRET";
 
     private static bool _envFilesApplied;
 
-    public static AuthMode Mode { get; private set; } = AuthMode.Open;
+    public static AuthMode Mode { get; private set; } = AuthMode.Registry;
     public static string ConfigError { get; private set; } = "";
-    public static string Secret { get; private set; } = "";
     public static string RegistryPath { get; private set; } = Path.Combine(HaumeaPaths.DataDir, "keys.json");
     public static string ServerUrl { get; private set; } = "";
     public static string LoadedEnvFiles { get; private set; } = "";
@@ -35,21 +39,27 @@ public static class AuthConfig
     public static void Load()
     {
         ApplyEnvFiles();
-        Mode = AuthMode.Open;
+        Mode = AuthMode.Registry;
         ConfigError = "";
-        Secret = "";
         ServerUrl = "";
         RegistryPath = Path.Combine(HaumeaPaths.DataDir, "keys.json");
+#if DEBUG
+        LoadDevelopmentOverrides();
+#endif
+    }
 
+#if DEBUG
+    private static void LoadDevelopmentOverrides()
+    {
         string rawMode = (Environment.GetEnvironmentVariable(ModeVariable) ?? "").Trim().ToLowerInvariant();
-        if (rawMode.Length == 0) rawMode = "open";
+        if (rawMode.Length == 0) return;
         switch (rawMode)
         {
             case "open":
+                Mode = AuthMode.Open;
                 return;
             case "registry":
-                Mode = AuthMode.Registry;
-                LoadRegistrySettings();
+                LoadRegistryPathOverride();
                 return;
             case "remote":
                 Mode = AuthMode.Remote;
@@ -61,14 +71,8 @@ public static class AuthConfig
         }
     }
 
-    private static void LoadRegistrySettings()
+    private static void LoadRegistryPathOverride()
     {
-        Secret = (Environment.GetEnvironmentVariable(SecretVariable) ?? "").Trim();
-        if (Secret.Length == 0)
-        {
-            ConfigError = $"{ModeVariable}=registry requires {SecretVariable} to be set.";
-            return;
-        }
         string custom = (Environment.GetEnvironmentVariable(RegistryVariable) ?? "").Trim();
         if (custom.Length == 0) return;
         try
@@ -97,10 +101,18 @@ public static class AuthConfig
         }
         ServerUrl = raw.TrimEnd('/');
     }
+#endif
+
+    private static bool IsAuthVariable(string key) =>
+        key.Equals(ModeVariable, StringComparison.OrdinalIgnoreCase)
+        || key.Equals(RegistryVariable, StringComparison.OrdinalIgnoreCase)
+        || key.Equals(UrlVariable, StringComparison.OrdinalIgnoreCase)
+        || key.Equals(LegacySecretVariable, StringComparison.OrdinalIgnoreCase);
 
     // Loads .env files in increasing priority order (app folder, data folder,
     // HAUMEA_ENV_FILE). Values already present in the real process environment
-    // always win. Only HAUMEA_* variables are accepted from .env files.
+    // always win. Only HAUMEA_* variables are accepted from .env files and, in
+    // Release builds, auth variables are never read from them.
     private static void ApplyEnvFiles()
     {
         if (_envFilesApplied) return;
@@ -132,6 +144,9 @@ public static class AuthConfig
         }
         foreach (var pair in fromFiles)
         {
+#if !DEBUG
+            if (IsAuthVariable(pair.Key)) continue;
+#endif
             string? existing = Environment.GetEnvironmentVariable(pair.Key);
             if (string.IsNullOrEmpty(existing))
                 Environment.SetEnvironmentVariable(pair.Key, pair.Value);

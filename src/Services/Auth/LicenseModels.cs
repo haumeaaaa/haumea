@@ -12,6 +12,7 @@ public sealed class LicenseInfo
     public string? UsedAt { get; init; }
     public string? UsedBy { get; init; }
     public string UsedByName { get; init; } = "";
+    public string Hwid { get; init; } = "";
     public string Signature { get; init; } = "";
 }
 

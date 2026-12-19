@@ -9,27 +9,27 @@
 
 ## Configuração e autenticação
 
-- **Workspace bloqueado com mensagem de configuração**: `HAUMEA_AUTH_MODE` inválido ou requisito ausente do modo escolhido. Confira:
-  - modo `registry`: `HAUMEA_AUTH_SECRET` definido;
+- **Release ignora `HAUMEA_AUTH_*` / `HAUMEA_ENV_FILE`**: comportamento esperado. Builds Release sempre validam `<dados>/keys.json` com a chave pública embutida; `open` e `remote` só existem em builds DEBUG.
+- **Workspace bloqueado com mensagem de configuração (DEBUG)**: `HAUMEA_AUTH_MODE` inválido ou requisito ausente do modo escolhido. Confira:
   - modo `remote`: `HAUMEA_AUTH_URL` com URL `http(s)` absoluta;
   - nome do modo exatamente `open`, `registry` ou `remote`.
   Corrija o `.env`/ambiente e reinicie o Haumea.
-- **`.env` ignorado**: confirme o local (pasta do executável, diretório de dados ou `HAUMEA_ENV_FILE`) e use apenas variáveis `HAUMEA_*`. O formato é `CHAVE=valor`; o primeiro `=` separa nome e valor. Variáveis já exportadas no processo têm prioridade sobre o arquivo.
-- **`No license registry yet`**: o modo `registry` está ativo, mas o arquivo de registro não existe no caminho configurado (`<dados>/keys.json` por padrão). Gere o registro pelo emissor ou ajuste `HAUMEA_AUTH_REGISTRY`.
-- **`The license registry is unreadable` / `invalid`**: JSON corrompido ou estrutura fora do esperado (`keys` precisa ser um array). Substitua por um registro válido.
-- **`This key is not valid` / `invalid_signature`**: a assinatura HMAC não confere. Verifique se `HAUMEA_AUTH_SECRET` é exatamente o mesmo segredo usado pelo emissor e se o registro não foi editado manualmente.
+- **`.env` ignorado**: confirme o local (pasta do executável, diretório de dados ou `HAUMEA_ENV_FILE`) e use apenas variáveis `HAUMEA_*`. O formato é `CHAVE=valor`; o primeiro `=` separa nome e valor. Variáveis já exportadas no processo têm prioridade sobre o arquivo. Em Release, variáveis `HAUMEA_AUTH_*` são descartadas.
+- **`No license registry yet`**: o arquivo `<dados>/keys.json` não existe. Peça o registro assinado ao dono do Haumea e coloque no diretório de dados.
+- **`The license registry is unreadable` / `invalid`**: JSON corrompido ou estrutura fora do esperado (`keys` precisa ser um array). Substitua por um registro válido emitido pelo dono.
+- **`This key is not valid` / `invalid_signature`**: a assinatura ECDSA P-256 não confere. O registro foi editado manualmente, corrompido ou é um registro antigo (HMAC v1/v2). Peça ao dono do Haumea o registro re-assinado em v3.
 - **`This key was not found`**: chave inexistente no registro. Confira o formato `KF-XXXX-XXXX-XXXX-XXXX`.
 - **`This key was revoked` / `expired` / `deactivated`**: a chave não está mais ativa. Gere ou ative uma chave nova e use a aba `USE NEW KEY` quando o gate oferecer recuperação para a conta.
-- **`This key was already used to create an account...`**: cada chave só pode ser consumida uma vez. Gere uma chave nova.
-- **`Could not update the license registry`**: falha de escrita no arquivo de registro (permissão, arquivo somente leitura ou disco cheio). Verifique permissões do diretório de dados. A conta e o registro não são alterados pela metade.
-- **`Could not reach the license server` (modo `remote`)**: URL inacessível, DNS/porta bloqueados, timeout de 8 s ou certificado inválido. Teste `POST {URL}/api/validate` manualmente e confira `HAUMEA_AUTH_URL`.
+- **`This key is bound to another machine` (`hwid`)**: a key está vinculada a outro Machine ID. Use uma key sem vínculo ou peça ao dono do Haumea para vincular a key ao Machine ID mostrado no gate/CONFIG.
+- **`This key was already used to create an account...` / `This key is linked to another account`**: cada chave é de uso único. Gere uma chave nova.
+- **`Could not reach the license server` (modo `remote`, DEBUG)**: URL inacessível, DNS/porta bloqueados, timeout de 8 s ou certificado inválido. Teste `POST {URL}/api/validate` manualmente e confira `HAUMEA_AUTH_URL`.
 - **`The license server returned an unexpected response`**: a API respondeu HTTP 5xx, JSON inválido ou fora do contrato. Verifique os endpoints `/api/validate` e `/api/redeem`.
-- **Esqueci a senha da conta local**: não há recuperação de senha local. Em modo `registry`/`remote`, remova a conta de `accounts.json` (com o app fechado) e crie outra com uma chave nova; ou remova `accounts.json` inteiro para recomeçar. Não apague `keys.json` se quiser preservar chaves já emitidas.
+- **Esqueci a senha da conta local**: não há recuperação de senha local. Com o app fechado, remova a conta de `accounts.json` e crie outra com uma chave nova; ou remova `accounts.json` inteiro para recomeçar. Não apague `keys.json` se quiser preservar chaves já emitidas.
 
 ## Gate de licença
 
-- **`CREATE ACCOUNT` / `LOGIN` / `USE NEW KEY` / `LOCKED`**: o gate só aparece quando `HAUMEA_AUTH_MODE` é `registry` ou `remote`. Para uso sem licença, use `open` (padrão).
-- **Conta existente com chave expirada/revogada**: o gate abre `USE NEW KEY`, valida a chave nova, consome para a mesma conta e preserva nome, senha e script. Se a gravação da conta falhar, o registro é restaurado ao estado anterior.
+- **`CREATE ACCOUNT` / `LOGIN` / `USE NEW KEY` / `LOCKED`**: o gate aparece sempre em Release (registro assinado + login). Em DEBUG, aparece nos modos `registry`/`remote`; `open` libera sem gate.
+- **Conta existente com chave expirada/revogada/vinculada a outra máquina**: o gate abre `USE NEW KEY`, valida a chave nova, vincula à mesma conta e preserva nome e senha. O registro `keys.json` não é alterado (é somente leitura).
 - **Sessão não retomada**: `settings.json` guarda `OfficialKey` + `AccountId`. Se a conta não existir mais em `accounts.json` ou a chave não validar, o gate volta a pedir login/recuperação.
 - **Muitas tentativas erradas**: feche e reabra o app; o gate não mantém bloqueio por tentativas, mas a validação de senha usa PBKDF2 com 120.000 iterações.
 
@@ -66,4 +66,4 @@
 - **Arquivos em uso durante a atualização**: feche o Haumea ou deixe o instalador encerrar a instância que está rodando dentro do diretório de destino. Instâncias rodando de outra pasta não são encerradas.
 - **Atalhos não criados**: o instalador avisa e continua. Use `-NoShortcuts` para pular explicitamente ou crie o atalho manualmente apontando para `Haumea.exe`.
 - **`.env` sumiu depois de atualizar**: o instalador espelha `publish/` no diretório do app. Mantenha o `.env` no diretório de dados (`<DataDir>/.env`) ou aponte `HAUMEA_ENV_FILE` para um caminho externo.
-- **Redefinir dados**: com o app fechado, apague `<DataDir>` (ou os arquivos específicos) e recrie os atalhos/scripts. Para o modo `open`, nenhum dado de licença é necessário.
+- **Redefinir dados**: com o app fechado, apague `<DataDir>` (ou os arquivos específicos) e recrie os atalhos/scripts. Sem `keys.json` + conta local o gate permanece bloqueado (`CREATE ACCOUNT`).

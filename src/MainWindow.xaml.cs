@@ -1628,13 +1628,14 @@ public partial class MainWindow : Window
     // explanation and rebinds the account to a fresh, unused key.
 
     private static bool IsRenewableKeyState(string state) =>
-        state is "expired" or "inactive" or "revoked" or "unknown" or "invalid_signature" or "used";
+        state is "expired" or "inactive" or "revoked" or "unknown" or "invalid_signature" or "used" or "hwid";
 
     private static string RenewNoticeFor(LicenseCheck check) => check.State switch
     {
         "expired" => "Your old key has expired. Enter a new key to continue.",
         "inactive" => "Your old key is no longer active. Enter a new key to continue.",
         "revoked" => "Your old key was revoked. Enter a new key to continue.",
+        "hwid" => "This key is bound to another machine. Enter a new key to continue.",
         _ => RenewalFallbackNotice
     };
 
@@ -1653,9 +1654,10 @@ public partial class MainWindow : Window
 
     private void InitializeLicenseGate()
     {
-        // Open mode (the default): no license service configured, workspace
-        // unlocks immediately. A broken registry/remote configuration fails
-        // closed with its message on the gate instead of silently unlocking.
+        if (GateMachineText != null) GateMachineText.Text = "Machine ID: " + HaumeaMachine.Id;
+        // Release builds always require the signed registry + account. Open
+        // mode exists only in DEBUG development builds. A broken configuration
+        // fails closed with its message on the gate instead of unlocking.
         if (AuthService.ConfigError.Length > 0)
         {
             _account = null;
@@ -2219,6 +2221,7 @@ public partial class MainWindow : Window
     private void UpdateLicenseCard()
     {
         if (LicenseKeyText == null || LicenseMetaText == null) return;
+        if (LicenseMachineText != null) LicenseMachineText.Text = "Machine ID: " + HaumeaMachine.Id;
         if (LicenseSignOutBtn != null)
             LicenseSignOutBtn.Visibility = AuthService.IsOpen ? Visibility.Collapsed : Visibility.Visible;
         if (AuthService.IsOpen)

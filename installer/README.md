@@ -11,7 +11,7 @@ Com um único clique em **Instalar Haumea**, o setup:
 3. Valida e extrai o pacote em `%LOCALAPPDATA%\Haumea\app`.
 4. Baixa o Python 3.15.2 embeddable x64 oficial (`python.org`) e instala em `%LOCALAPPDATA%\Haumea\python`, validando com um teste de import.
 5. Verifica o Microsoft Edge WebView2 e, se ausente, baixa e instala o bootstrapper oficial da Microsoft em modo silencioso.
-6. Grava `%LOCALAPPDATA%\Haumea\.env` com `HAUMEA_AUTH_MODE=registry`, `HAUMEA_AUTH_SECRET`, `HAUMEA_AUTH_REGISTRY=keys.json` e `HAUMEA_PYTHON`, preservando outras linhas e fazendo backup `.env.bak`.
+6. Grava `%LOCALAPPDATA%\Haumea\.env` com `HAUMEA_PYTHON` (removendo qualquer `HAUMEA_AUTH_*` legado), preservando outras linhas e fazendo backup `.env.bak`. Nenhum segredo é gravado: o gate Release usa o registro assinado `keys.json` + login.
 7. Cria os atalhos **Haumea** na Área de Trabalho e no Menu Iniciar.
 8. Confere os arquivos instalados e abre o Haumea.
 

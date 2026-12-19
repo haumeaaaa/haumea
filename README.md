@@ -20,7 +20,7 @@ O próprio aplicativo Haumea Setup faz tudo sozinho, sem administrador e sem com
 - instala o executor em `%LOCALAPPDATA%\Haumea\app`;
 - baixa e instala o Python 3.15 portátil em `%LOCALAPPDATA%\Haumea\python`;
 - instala o Microsoft Edge WebView2 se estiver ausente;
-- grava a configuração de licença (`HAUMEA_AUTH_MODE=registry`, registro `keys.json` e caminho do Python) em `%LOCALAPPDATA%\Haumea\.env`;
+- grava a configuração de runtime (caminho do Python) em `%LOCALAPPDATA%\Haumea\.env` — o gate de licença é sempre o registro assinado `keys.json` + login;
 - cria as pastas de dados e scripts;
 - cria o atalho **Haumea** na Área de Trabalho e no Menu Iniciar;
 - abre o Haumea pronto para receber a key e o login.
@@ -72,7 +72,7 @@ O Haumea **não é gratuito, não funciona sem cadastro e não abre em modo aber
 
 1. **Você recebe uma key oficial** no formato `KF-XXXX-XXXX-XXXX-XXXX` do dono do Haumea. Cada key é de uso único: cria uma conta e fica vinculada a ela.
 2. Abra o Haumea pelo atalho **Haumea**. Na primeira vez o app abre bloqueado (`LOCKED`) na tela **CREATE ACCOUNT**. Preencha **nome**, **senha** e a **license key** e clique em **CREATE ACCOUNT**.
-3. A key é validada e consumida no registro assinado (`%LOCALAPPDATA%\Haumea\keys.json`) e a conta é criada em `%LOCALAPPDATA%\Haumea\accounts.json` (senha com PBKDF2-SHA256).
+3. A key é validada contra o registro oficial assinado (`%LOCALAPPDATA%\Haumea\keys.json`, assinatura ECDSA P-256 conferida com a chave pública embutida no app) e a conta é criada em `%LOCALAPPDATA%\Haumea\accounts.json` (senha com PBKDF2-SHA256). O registro é somente leitura para o app.
 4. Nas próximas vezes o app abre na tela **Login**: entre com **nome + senha**. A sessão fica salva em `settings.json` e a key é revalidada no início, a cada 15 segundos e antes de executar qualquer script.
 5. Se a key for desativada, revogada, expirar ou for excluída, o workspace bloqueia automaticamente e abre **Use new key**. Solicite ao dono do Haumea uma key nova ativa e não usada e ative nessa tela para continuar com a mesma conta.
 6. Para trocar de conta, use **Sign out** em **CONFIG > OFFICIAL LICENSE**.
@@ -83,7 +83,7 @@ Sem uma key válida presente no registro oficial e sem login, o editor, o Inject
 
 As keys são geradas e gerenciadas exclusivamente pelo dono do Haumea, fora deste repositório. O cliente final não gera keys dentro do Haumea: ele apenas recebe a key e cria a conta.
 
-O registro oficial assinado (`keys.json`) é distribuído pelo dono do Haumea e precisa estar em `%LOCALAPPDATA%\Haumea\keys.json` na máquina do cliente (ou no caminho configurado por `HAUMEA_AUTH_REGISTRY` / `HAUMEA_HOME`). Para gerar uma key nova, renovar, desativar ou revogar uma key, fale com o dono do Haumea.
+O registro oficial assinado (`keys.json`) é distribuído pelo dono do Haumea e precisa estar em `%LOCALAPPDATA%\Haumea\keys.json` na máquina do cliente (ou em `$HAUMEA_HOME/keys.json`). A assinatura é ECDSA P-256 feita com uma chave privada que nunca sai da máquina do dono; editar `keys.json` no cliente invalida a assinatura e bloqueia a key. O Machine ID de cada máquina aparece no gate e em **CONFIG > OFFICIAL LICENSE** para o dono vincular uma key a ela quando quiser. Para gerar uma key nova, renovar, desativar ou revogar uma key, fale com o dono do Haumea.
 
 ---
 
@@ -143,7 +143,7 @@ O registro oficial assinado (`keys.json`) é distribuído pelo dono do Haumea e 
 - `%LOCALAPPDATA%\Haumea\telemetry.jsonl` - histórico de execuções
 - `%LOCALAPPDATA%\Haumea\setup.log` - log do instalador
 
-Para desenvolvimento, o modo `HAUMEA_AUTH_MODE=open` ainda existe no código, mas **não é usado na distribuição oficial**: o instalador grava `HAUMEA_AUTH_MODE=registry` no `.env`. Nunca commite `.env`, `keys.json`, `accounts.json`, `settings.json` ou `telemetry.jsonl`.
+Builds Release ignoram `HAUMEA_AUTH_*`: o gate é sempre `keys.json` assinado + login. O modo `open` só existe em builds DEBUG para desenvolvimento. Nunca commite `.env`, `keys.json`, `accounts.json`, `settings.json` ou `telemetry.jsonl`.
 
 ---
 

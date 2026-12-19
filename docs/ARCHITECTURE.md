@@ -108,35 +108,35 @@ A aba Multi-Accounts usa WebView2 (`Views/RobloxLoginWindow`) para login manual 
 
 ## Autenticação
 
-A autenticação é opcional e externa ao código: nenhum segredo ou identificador de emissor fica compilado no executável.
+O gate é **fail-closed** em builds Release: sempre registro local assinado + login. A única chave criptográfica no executável é a chave **pública** ECDSA P-256 (`LicensePublicKey.SpkiBase64`); a chave privada de assinatura nunca sai da máquina do dono.
 
 ```text
-Variáveis de ambiente / arquivos .env
-                 │
-                 ▼
-          AuthConfig.Load()
-                 │
-        ┌────────┴─────────┐
-        ▼                  ▼
-   AuthMode.Open     AuthMode.Registry / Remote
-  (sem provedor)           │
-                           ▼
-                      AuthService
-                           │
-                 ILicenseProvider
-                 ├── RegistryLicenseProvider (HMAC local)
-                 └── RemoteLicenseProvider (HTTP)
-                           │
-                           ▼
-        MainWindow (KeyGateOverlay / License gate)
+Build Release                     Build DEBUG
+─────────────────                 ─────────────
+AuthConfig.Load()                 Variáveis .env / ambiente
+  │ (ignora HAUMEA_AUTH_*)          │
+  ▼                                 ▼
+AuthMode.Registry              AuthConfig.Load()
+  │                              ├── open (sem provedor)
+  │                              ├── registry
+  │                              └── remote (HTTP)
+  ▼                                 ▼
+RegistryLicenseProvider        AuthService
+(ECDSA P-256, leitura)              │
+  │                                 ▼
+  └──────────────► AuthService ◄────┘
+                       │
+                       ▼
+      MainWindow (KeyGateOverlay / License gate)
 ```
 
-- **`open` (padrão)**: `AuthService.IsOpen` é verdadeiro; o workspace é liberado sem conta, chave ou chamada de rede. O cartão de licença em CONFIG mostra `OPEN MODE`.
-- **`registry`**: valida um registro JSON local assinado com HMAC-SHA256. O segredo vem de `HAUMEA_AUTH_SECRET`; o caminho padrão do registro é `<diretório de dados>/keys.json`.
-- **`remote`**: valida e ativa chaves via HTTP em `HAUMEA_AUTH_URL`, usando `POST /api/validate` e `POST /api/redeem`.
-- **Configuração inválida**: o app falha fechado e mostra a mensagem de erro de configuração no gate, em vez de liberar o workspace silenciosamente.
+- **Release**: `AuthConfig` não lê `HAUMEA_AUTH_*` nem `HAUMEA_ENV_FILE`; `Mode` é `Registry` e `RegistryPath` é sempre `<dados>/keys.json`. `open` e `remote` não existem na build.
+- **`registry`**: valida um registro JSON local assinado com ECDSA P-256 (SHA-256, P1363, payload `v3|...` incluindo `hwid`). O registro é somente leitura: o app nunca grava nem re-assina `keys.json`. O `RedeemKey` apenas valida e carimba uso em memória; o vínculo single-use persistente fica em `accounts.json` (uma key já usada por outra conta local é recusada).
+- **`hwid`**: `HaumeaMachine.Id` (SHA-256 do `MachineGuid` do Windows) é exibido no gate e em CONFIG; quando o registro assinado traz `hwid`, a key só funciona naquela máquina.
+- **`open` / `remote` (apenas DEBUG)**: modo aberto sem provedor ou validação HTTP em `HAUMEA_AUTH_URL` (`POST /api/validate` e `POST /api/redeem`).
+- **Configuração inválida (DEBUG)**: o app falha fechado e mostra a mensagem de erro de configuração no gate, em vez de liberar o workspace silenciosamente.
 
-O gate e as contas locais (`HaumeaAccounts.cs`, PBKDF2-SHA256 com 120.000 iterações) só são exigidos nos modos `registry` e `remote`. A sessão assinada é persistida em `settings.json` nos campos `OfficialKey` e `AccountId` (nomes mantidos por compatibilidade com instalações existentes).
+O gate e as contas locais (`HaumeaAccounts.cs`, PBKDF2-SHA256 com 120.000 iterações) são sempre exigidos em Release. A sessão assinada é persistida em `settings.json` nos campos `OfficialKey` e `AccountId` (nomes mantidos por compatibilidade com instalações existentes). A revalidação acontece ao abrir, a cada 15 s e antes de executar scripts.
 
 ## Portabilidade
 

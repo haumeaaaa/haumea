@@ -2,68 +2,40 @@ using System.Globalization;
 using System.IO;
 using System.Security.Cryptography;
 using System.Text;
-using System.Text.Encodings.Web;
 using System.Text.Json;
-using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 
 namespace Haumea.Services.Auth;
 
-// Offline verification of a signed local license registry (keys.json). The
-// registry is HMAC-SHA256 signed by whoever issues keys; the shared secret and
-// registry path come from AuthConfig, never from source code. Every key record
-// is checked against its signature plus its live status/expiry before Haumea
-// unlocks. Keys are single-use and single-account bound: RedeemKey stamps
-// usedAt/usedBy/usedByName once with a v2 signature, and a consumed key can
-// never be redeemed again.
+// Offline verification of a signed local license registry (keys.json). Each
+// record carries an ECDSA P-256 signature (SHA-256, IEEE P1363, v3 payload)
+// produced by the owner's issuer; the app only holds the public key, so a
+// client cannot forge, reactivate, extend or rebind a key by editing files.
+// The registry file is read-only for Haumea: RedeemKey binds the key to the
+// local account without rewriting the signed registry.
 public sealed class RegistryLicenseProvider : ILicenseProvider
 {
-    public const string SigVersion = "v2";
-    public const string LegacySigVersion = "v1";
+    public const string SigVersion = "v3";
     public const string InvalidFormatMessage = "Enter a license key in the format KF-XXXX-XXXX-XXXX-XXXX.";
 
     private static readonly Regex KeyRegex = new(@"^KF-[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}$", RegexOptions.Compiled);
     private static readonly Regex UuidRegex = new(@"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", RegexOptions.Compiled);
-    private static readonly Regex SigRegex = new(@"^[0-9a-f]{64}$", RegexOptions.Compiled);
+    private static readonly Regex SigRegex = new(@"^[0-9a-f]{128}$", RegexOptions.Compiled);
+    private static readonly Regex HwidRegex = new(@"^[0-9a-f]{64}$", RegexOptions.Compiled);
 
     private readonly string _registryPath;
-    private readonly byte[] _secret;
 
-    public RegistryLicenseProvider(string registryPath, string secret)
+    public RegistryLicenseProvider(string registryPath)
     {
         _registryPath = registryPath;
-        _secret = Encoding.UTF8.GetBytes(secret);
     }
 
     public string RegistryFile => _registryPath;
 
-    public string? CaptureRegistryText()
-    {
-        try
-        {
-            return File.Exists(_registryPath) ? File.ReadAllText(_registryPath) : null;
-        }
-        catch
-        {
-            return null;
-        }
-    }
+    // The registry is signed by the issuer and never modified by Haumea.
+    public string? CaptureRegistryText() => null;
 
-    public bool RestoreRegistryText(string? text)
-    {
-        if (text == null) return false;
-        try
-        {
-            string tmp = _registryPath + "." + Environment.ProcessId + ".restore.tmp";
-            File.WriteAllText(tmp, text, new UTF8Encoding(false));
-            File.Move(tmp, _registryPath, overwrite: true);
-            return true;
-        }
-        catch
-        {
-            return false;
-        }
-    }
+    public bool RestoreRegistryText(string? text) => false;
 
     public static string NormalizeKey(string? raw)
     {
@@ -94,9 +66,11 @@ public sealed class RegistryLicenseProvider : ILicenseProvider
         return collapsed.Length > 60 ? collapsed[..60] : collapsed;
     }
 
-    // accountId == null: validating for redemption — a used key is rejected.
+    // accountId == null: validating for redemption — a key used by an account
+    // in the signed registry is rejected.
     // accountId given: validating a signed-in account — the key must be unused
-    // (self-heal path) or already linked to that account.
+    // (self-heal path), linked to that account in the registry, or already
+    // stored on that same local account.
     public LicenseCheck Validate(string? rawKey, DateTime? nowUtc = null, string? accountId = null)
     {
         string key = NormalizeKey(rawKey);
@@ -162,25 +136,35 @@ public sealed class RegistryLicenseProvider : ILicenseProvider
             if (matched.Status == "inactive")
                 return Fail("inactive", "This key is deactivated.", matched);
 
-            if (matched.UsedAt == null)
+            // Machine binding: when the signed record carries a hwid it only
+            // works on that machine.
+            if (matched.Hwid.Length > 0 && !string.Equals(matched.Hwid, HaumeaMachine.Id, StringComparison.Ordinal))
+                return Fail("hwid", "This key is bound to another machine. Ask the owner for a key for this machine.", matched);
+
+            string owner = (accountId ?? "").Trim().ToLowerInvariant();
+            if (matched.UsedAt != null)
             {
-                if (string.IsNullOrWhiteSpace(accountId))
-                    return Valid(matched);
-                // Unused key validated for an existing account: self-heal will re-stamp it.
+                if (owner.Length == 0)
+                    return Fail("used", "This key was already used to create an account. Each key works only once.", matched);
+                if (!string.Equals(matched.UsedBy, owner, StringComparison.OrdinalIgnoreCase))
+                    return Fail("used", "This key is linked to another account.", matched);
                 return Valid(matched);
             }
 
-            if (string.IsNullOrWhiteSpace(accountId))
-                return Fail("used", "This key was already used to create an account. Each key works only once.", matched);
-            if (!string.Equals(matched.UsedBy, accountId.Trim(), StringComparison.OrdinalIgnoreCase))
+            if (owner.Length == 0)
+                return Valid(matched);
+
+            // Single-use local binding: a key already stored on another local
+            // account cannot be claimed by a second account.
+            if (ClaimedByAnotherLocalAccount(key, owner))
                 return Fail("used", "This key is linked to another account.", matched);
             return Valid(matched);
         }
     }
 
-    // Atomically consumes a key once for an account: stamps usedAt/usedBy/
-    // usedByName on the matching record, re-signs it with v2 and writes the
-    // registry back. Other records are left untouched.
+    // Binds the key to the account once. The signed registry is never rewritten;
+    // the binding lives in accounts.json (HaumeaAccounts). Returns a check with
+    // the usage stamped in memory for the current session.
     public LicenseCheck RedeemKey(string? rawKey, string accountId, string accountName, DateTime? nowUtc = null)
     {
         string owner = (accountId ?? "").Trim().ToLowerInvariant();
@@ -190,110 +174,39 @@ public sealed class RegistryLicenseProvider : ILicenseProvider
         if (name.Length == 0)
             return Fail("invalid_account", "Account name is required.");
 
-        var check = Validate(rawKey, nowUtc, accountId: null);
+        var check = Validate(rawKey, nowUtc, accountId: owner);
         if (!check.Valid || check.Key == null) return check;
 
-        string path = _registryPath;
-        string originalText;
-        try
-        {
-            originalText = File.ReadAllText(path);
-        }
-        catch
-        {
-            return Fail("bad_registry", "The license registry is unreadable. Try again later.");
-        }
-
-        JsonNode? parsed;
-        try
-        {
-            parsed = JsonNode.Parse(originalText);
-        }
-        catch
-        {
-            return Fail("bad_registry", "The license registry is unreadable. Try again later.");
-        }
-        if (parsed is not JsonObject rootObj || rootObj["keys"] is not JsonArray keysArr)
-            return Fail("bad_registry", "The license registry is invalid. Try again later.");
-
         var info = check.Key;
-        int targetIndex = -1;
-        for (int i = 0; i < keysArr.Count; i++)
+        if (info.UsedAt != null)
         {
-            if (keysArr[i] is JsonObject obj
-                && obj["key"] is JsonValue keyValue
-                && keyValue.TryGetValue<string>(out var candidate)
-                && NormalizeKey(candidate) == info.Key)
+            if (!string.Equals(info.UsedBy, owner, StringComparison.OrdinalIgnoreCase))
+                return Fail("used", "This key is linked to another account.", info);
+            return new LicenseCheck
             {
-                targetIndex = i;
-                break;
-            }
+                Valid = true,
+                State = "redeemed",
+                Message = "License key activated.",
+                Key = info
+            };
         }
-        if (targetIndex < 0)
-            return Fail("unknown", "This key was not found. Check the key and try again.");
 
-        string createdAt = CanonicalIso(info.CreatedAt);
-        string? expiresAt = info.ExpiresAt == null ? null : CanonicalIso(info.ExpiresAt);
         string nowIso = (nowUtc ?? DateTime.UtcNow).ToUniversalTime()
             .ToString("yyyy-MM-ddTHH:mm:ss.fffZ", CultureInfo.InvariantCulture);
-        string payload = PayloadV2(info.Id, info.Key, createdAt, expiresAt, info.Status, nowIso, owner, name);
-        string sig = Convert.ToHexString(HMACSHA256.HashData(_secret, Encoding.UTF8.GetBytes(payload))).ToLowerInvariant();
-
-        var replacement = new JsonObject
-        {
-            ["id"] = info.Id,
-            ["key"] = info.Key,
-            ["label"] = info.Label,
-            ["createdAt"] = createdAt,
-            ["expiresAt"] = expiresAt,
-            ["status"] = info.Status,
-            ["revokedAt"] = info.RevokedAt,
-            ["usedAt"] = nowIso,
-            ["usedBy"] = owner,
-            ["usedByName"] = name,
-            ["sig"] = sig
-        };
-        keysArr[targetIndex] = replacement;
-        rootObj["updatedAt"] = nowIso;
-        rootObj["count"] = keysArr.Count;
-
-        string tmp = path + "." + Environment.ProcessId + ".tmp";
-        try
-        {
-            string updatedText = rootObj.ToJsonString(new JsonSerializerOptions
-            {
-                WriteIndented = true,
-                Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping
-            });
-            File.WriteAllText(tmp, updatedText, new UTF8Encoding(false));
-            File.Move(tmp, path, overwrite: true);
-        }
-        catch
-        {
-            try
-            {
-                if (File.Exists(tmp)) File.Delete(tmp);
-            }
-            catch
-            {
-                // Best-effort cleanup of the temporary file.
-            }
-            return Fail("write_failed", "Could not update the license registry. Try again later.", info);
-        }
-
         var updated = new LicenseInfo
         {
             Id = info.Id,
             Key = info.Key,
             Label = info.Label,
-            CreatedAt = createdAt,
-            ExpiresAt = expiresAt,
+            CreatedAt = info.CreatedAt,
+            ExpiresAt = info.ExpiresAt,
             Status = info.Status,
             RevokedAt = info.RevokedAt,
             UsedAt = nowIso,
             UsedBy = owner,
             UsedByName = name,
-            Signature = sig
+            Hwid = info.Hwid,
+            Signature = info.Signature
         };
         return new LicenseCheck
         {
@@ -320,6 +233,17 @@ public sealed class RegistryLicenseProvider : ILicenseProvider
         Key = info
     };
 
+    private static bool ClaimedByAnotherLocalAccount(string normalizedKey, string owner)
+    {
+        foreach (var account in HaumeaAccounts.LoadAll())
+        {
+            if (string.Equals(account.Id, owner, StringComparison.OrdinalIgnoreCase)) continue;
+            if (string.Equals(NormalizeKey(account.Key), normalizedKey, StringComparison.Ordinal))
+                return true;
+        }
+        return false;
+    }
+
     private static string CanonicalIso(string value)
     {
         return DateTimeOffset.TryParse(value, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var dto)
@@ -327,26 +251,33 @@ public sealed class RegistryLicenseProvider : ILicenseProvider
             : value;
     }
 
-    private static string PayloadV2(string id, string key, string createdAt, string? expiresAt, string status,
-        string? usedAt, string? usedBy, string usedByName) =>
-        string.Join("|", SigVersion, id, key, createdAt, expiresAt ?? "", status, usedAt ?? "", usedBy ?? "", usedByName);
+    private static string Payload(string id, string key, string createdAt, string? expiresAt, string status,
+        string? usedAt, string? usedBy, string usedByName, string hwid) =>
+        string.Join("|", SigVersion, id, key, createdAt, expiresAt ?? "", status, usedAt ?? "", usedBy ?? "", usedByName, hwid ?? "");
 
-    private static string PayloadV1(string id, string key, string createdAt, string? expiresAt, string status) =>
-        string.Join("|", LegacySigVersion, id, key, createdAt, expiresAt ?? "", status);
-
-    private bool HmacMatches(string payload, string sigHex)
+    private static bool SignatureMatches(string payload, string sigHex)
     {
-        byte[] expected = HMACSHA256.HashData(_secret, Encoding.UTF8.GetBytes(payload));
-        byte[] actual;
+        byte[] sig;
         try
         {
-            actual = Convert.FromHexString(sigHex);
+            sig = Convert.FromHexString(sigHex);
         }
         catch
         {
             return false;
         }
-        return actual.Length == expected.Length && CryptographicOperations.FixedTimeEquals(actual, expected);
+        if (sig.Length != 64) return false;
+        try
+        {
+            using var ecdsa = ECDsa.Create();
+            ecdsa.ImportSubjectPublicKeyInfo(Convert.FromBase64String(LicensePublicKey.SpkiBase64), out _);
+            return ecdsa.VerifyData(Encoding.UTF8.GetBytes(payload), sig,
+                HashAlgorithmName.SHA256, DSASignatureFormat.IeeeP1363FixedFieldConcatenation);
+        }
+        catch
+        {
+            return false;
+        }
     }
 
     private bool TryReadRecord(JsonElement item, out LicenseInfo info)
@@ -370,10 +301,17 @@ public sealed class RegistryLicenseProvider : ILicenseProvider
         if (status != "active" && status != "inactive" && status != "revoked") return false;
         if (sig == null || !SigRegex.IsMatch(sig)) return false;
 
+        string hwid = "";
+        if (item.TryGetProperty("hwid", out var hwidEl) && hwidEl.ValueKind != JsonValueKind.Null)
+        {
+            if (hwidEl.ValueKind != JsonValueKind.String) return false;
+            hwid = (hwidEl.GetString() ?? "").Trim().ToLowerInvariant();
+            if (hwid.Length > 0 && !HwidRegex.IsMatch(hwid)) return false;
+        }
+
         bool hasUsedAt = item.TryGetProperty("usedAt", out var usedAtEl);
         bool hasUsedBy = item.TryGetProperty("usedBy", out var usedByEl);
         bool hasUsedByName = item.TryGetProperty("usedByName", out var usedByNameEl);
-        bool legacyShape = !hasUsedAt && !hasUsedBy && !hasUsedByName;
 
         string? rawUsedAt = null;
         if (hasUsedAt && usedAtEl.ValueKind != JsonValueKind.Null)
@@ -401,57 +339,28 @@ public sealed class RegistryLicenseProvider : ILicenseProvider
         }
 
         string idLower = id.ToLowerInvariant();
-        bool verified = false;
-        if (rawUsedAt == null)
-        {
-            // v2 records without usage: empty used fields are part of the payload.
-            string v2 = PayloadV2(idLower, key, CanonicalIso(createdAt), expiresAt == null ? null : CanonicalIso(expiresAt), status, null, null, "");
-            verified = HmacMatches(v2, sig);
-        }
-        else
-        {
-            string v2 = PayloadV2(idLower, key, CanonicalIso(createdAt), expiresAt == null ? null : CanonicalIso(expiresAt), status,
-                CanonicalIso(rawUsedAt), rawUsedBy, rawUsedByName);
-            verified = HmacMatches(v2, sig);
-        }
-        if (!verified && legacyShape)
-        {
-            // v1 registry written before single-use support: no used fields.
-            verified = HmacMatches(PayloadV1(idLower, key, createdAt, expiresAt, status), sig);
-        }
-        if (!verified) return false;
+        string createdCanon = CanonicalIso(createdAt);
+        string? expiresCanon = expiresAt == null ? null : CanonicalIso(expiresAt);
+        string payload = rawUsedAt == null
+            ? Payload(idLower, key, createdCanon, expiresCanon, status, null, null, "", hwid)
+            : Payload(idLower, key, createdCanon, expiresCanon, status, CanonicalIso(rawUsedAt), rawUsedBy, rawUsedByName, hwid);
+        if (!SignatureMatches(payload, sig)) return false;
 
-        if (rawUsedAt == null)
+        info = new LicenseInfo
         {
-            info = new LicenseInfo
-            {
-                Id = idLower,
-                Key = key,
-                Label = label ?? "",
-                CreatedAt = CanonicalIso(createdAt),
-                ExpiresAt = expiresAt == null ? null : CanonicalIso(expiresAt),
-                Status = status,
-                RevokedAt = revokedAt,
-                Signature = sig
-            };
-        }
-        else
-        {
-            info = new LicenseInfo
-            {
-                Id = idLower,
-                Key = key,
-                Label = label ?? "",
-                CreatedAt = CanonicalIso(createdAt),
-                ExpiresAt = expiresAt == null ? null : CanonicalIso(expiresAt),
-                Status = status,
-                RevokedAt = revokedAt,
-                UsedAt = CanonicalIso(rawUsedAt),
-                UsedBy = rawUsedBy,
-                UsedByName = rawUsedByName,
-                Signature = sig
-            };
-        }
+            Id = idLower,
+            Key = key,
+            Label = label ?? "",
+            CreatedAt = createdCanon,
+            ExpiresAt = expiresCanon,
+            Status = status,
+            RevokedAt = revokedAt,
+            UsedAt = rawUsedAt == null ? null : CanonicalIso(rawUsedAt),
+            UsedBy = rawUsedBy,
+            UsedByName = rawUsedByName,
+            Hwid = hwid,
+            Signature = sig
+        };
         return true;
     }
 

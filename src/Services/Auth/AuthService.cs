@@ -1,13 +1,14 @@
 namespace Haumea.Services.Auth;
 
-// Facade between the shell and the configured license provider. In open mode
-// there is no provider and no gate: the workspace unlocks without any key.
+// Facade between the shell and the configured license provider. Release
+// builds always validate against the signed registry (never open); Open and
+// Remote providers exist only in DEBUG builds for local development.
 public static class AuthService
 {
     private static bool _initialized;
     private static ILicenseProvider? _provider;
 
-    public static AuthMode Mode { get; private set; } = AuthMode.Open;
+    public static AuthMode Mode { get; private set; } = AuthMode.Registry;
     public static string ConfigError { get; private set; } = "";
     public static string RegistryPath { get; private set; } = "";
     public static bool IsOpen => Mode == AuthMode.Open && ConfigError.Length == 0;
@@ -20,14 +21,19 @@ public static class AuthService
         Mode = AuthConfig.Mode;
         ConfigError = AuthConfig.ConfigError;
         RegistryPath = AuthConfig.RegistryPath;
-        if (ConfigError.Length > 0 || Mode == AuthMode.Open)
+        if (ConfigError.Length > 0)
         {
             _provider = null;
             return;
         }
-        _provider = Mode == AuthMode.Registry
-            ? new RegistryLicenseProvider(AuthConfig.RegistryPath, AuthConfig.Secret)
-            : new RemoteLicenseProvider(AuthConfig.ServerUrl);
+        _provider = Mode switch
+        {
+            AuthMode.Registry => new RegistryLicenseProvider(AuthConfig.RegistryPath),
+#if DEBUG
+            AuthMode.Remote => new RemoteLicenseProvider(AuthConfig.ServerUrl),
+#endif
+            _ => null
+        };
     }
 
     private static ILicenseProvider? Provider
@@ -43,8 +49,7 @@ public static class AuthService
     {
         var provider = Provider;
         if (ConfigError.Length > 0) return ConfigFailure();
-        if (provider == null)
-            return new LicenseCheck { Valid = false, State = "open_mode", Message = "License keys are not used in open mode." };
+        if (provider == null) return GateUnavailable();
         return provider.Validate(rawKey, nowUtc, accountId);
     }
 
@@ -52,8 +57,7 @@ public static class AuthService
     {
         var provider = Provider;
         if (ConfigError.Length > 0) return ConfigFailure();
-        if (provider == null)
-            return new LicenseCheck { Valid = false, State = "open_mode", Message = "License keys are not used in open mode." };
+        if (provider == null) return GateUnavailable();
         return provider.RedeemKey(rawKey, accountId, accountName, nowUtc);
     }
 
@@ -68,5 +72,13 @@ public static class AuthService
         Valid = false,
         State = "config",
         Message = ConfigError
+    };
+
+    // Fail closed: with no provider the gate stays locked.
+    private static LicenseCheck GateUnavailable() => new()
+    {
+        Valid = false,
+        State = "locked",
+        Message = "License gate unavailable. Reinstall Haumea."
     };
 }

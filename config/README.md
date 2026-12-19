@@ -4,8 +4,8 @@ Templates de configuração do Haumea. Nenhum arquivo desta pasta contém segred
 
 | Arquivo | Uso |
 |---|---|
-| `haumea.env.example` | Modelo de `.env` com todas as variáveis `HAUMEA_*` (modo aberto, registro assinado e API remota). |
-| `registry.example.json` | Exemplo apenas estrutural de um registro de licenças. As assinaturas precisam ser geradas pelo emissor com o segredo configurado em `HAUMEA_AUTH_SECRET`. |
+| `haumea.env.example` | Modelo de `.env` com as variáveis `HAUMEA_*` de runtime (e os switches de desenvolvimento `HAUMEA_AUTH_*`, só ativos em build DEBUG). |
+| `registry.example.json` | Exemplo apenas estrutural de um registro de licenças v3. As assinaturas ECDSA P-256 (`sig`) precisam ser geradas pelo emissor com a chave privada que ele mantém fora do repositório. |
 
 ## Onde colocar o `.env`
 

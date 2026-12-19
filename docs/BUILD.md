@@ -83,10 +83,9 @@ powershell -ExecutionPolicy Bypass -File .\install.ps1 `
 ## Configuração pós-instalação
 
 1. Copie `config\haumea.env.example` para `<DataDir>\.env` (ou para a pasta do executável) e ajuste.
-2. Em build de desenvolvimento sem `.env`, o app inicia em **modo aberto** (`HAUMEA_AUTH_MODE=open`); isso serve apenas para desenvolvimento. A distribuição oficial usa o instalador desktop (`installer/HaumeaSetup`), que baixa o pacote da release, instala Python 3.15 + WebView2, grava o `.env` com `HAUMEA_AUTH_MODE=registry` e cria os atalhos.
-3. Para ativar o gate com registro assinado, use `HAUMEA_AUTH_MODE=registry` e `HAUMEA_AUTH_SECRET`.
-4. Para API remota, use `HAUMEA_AUTH_MODE=remote` e `HAUMEA_AUTH_URL`.
-5. Defina `HAUMEA_PYTHON` se o Python 3.15 x64 não estiver em `%LOCALAPPDATA%\Python` nem no PATH.
+2. Builds **Release** sempre exigem o registro assinado em `<DataDir>\keys.json` + login; `HAUMEA_AUTH_*` e `HAUMEA_ENV_FILE` são ignorados. A distribuição oficial usa o instalador desktop (`installer/HaumeaSetup`), que baixa o pacote da release, instala Python 3.15 + WebView2, grava o `.env` de runtime (sem segredos) e cria os atalhos.
+3. Somente em build **Debug**, `HAUMEA_AUTH_MODE=open` (sem `.env` → padrão `registry`) libera o workspace para desenvolvimento; `HAUMEA_AUTH_MODE=remote` + `HAUMEA_AUTH_URL` aponta para uma API HTTP de desenvolvimento.
+4. Defina `HAUMEA_PYTHON` se o Python 3.15 x64 não estiver em `%LOCALAPPDATA%\Python` nem no PATH.
 
 Detalhes em [CONFIGURATION.md](CONFIGURATION.md).
 
@@ -108,10 +107,10 @@ powershell -ExecutionPolicy Bypass -File .\install.ps1 -NoShortcuts -NoLaunch
 
 Checklist manual recomendado:
 
-- (desenvolvimento) abrir em modo `open` e confirmar que o workspace libera e CONFIG mostra `OPEN MODE`;
-- instalar com `HaumeaSetup.exe` em pasta de teste (`--data-dir`, `--no-shortcuts`, `--no-launch`) e confirmar que o app abre bloqueado em `CREATE ACCOUNT` com `HAUMEA_AUTH_MODE=registry`;
-- testar `registry` com um `.env` de teste e um registro assinado com o mesmo segredo;
-- testar `remote` contra uma API que implemente `/api/validate` e `/api/redeem`;
+- (desenvolvimento, build Debug) abrir em modo `open` e confirmar que o workspace libera e CONFIG mostra `OPEN MODE`;
+- instalar com `HaumeaSetup.exe` em pasta de teste (`--data-dir`, `--no-shortcuts`, `--no-launch`) e confirmar que o app abre bloqueado em `CREATE ACCOUNT` sem qualquer configuração de auth;
+- testar `registry` com um `keys.json` v3 assinado com a chave privada do dono (sem chave privada, o app deve rejeitar com `invalid_signature`);
+- testar `remote` (Debug) contra uma API que implemente `/api/validate` e `/api/redeem`;
 - confirmar que `HAUMEA_PYTHON` é respeitado e que o diagnóstico em CONFIG encontra o Python;
 - salvar um script no Belt, reabrir o app e confirmar a persistência em `<DataDir>`;
 - se houver Roblox aberto, testar Dock, Inject e Execute em ambiente controlado.

@@ -237,13 +237,13 @@ public static class InstallerEngine
             }
 
             // 5. configure -------------------------------------------------------
-            rep.Begin(5, "Gravando configuração de licença (key + login) e pastas...");
+            rep.Begin(5, "Gravando configuração de runtime e pastas...");
             ct.ThrowIfCancellationRequested();
             Directory.CreateDirectory(opt.DataDir);
             Directory.CreateDirectory(Path.Combine(opt.DataDir, "scripts"));
             WriteEnvFile(Path.Combine(opt.DataDir, ".env"), opt.PythonExe);
             WriteRegistry(opt);
-            rep.Complete("Licença (key + login), Python e pastas configurados");
+            rep.Complete("Python e pastas configurados");
 
             // 6. shortcuts -------------------------------------------------------
             rep.Begin(6, "Criando atalhos na Área de Trabalho e no Menu Iniciar...");
@@ -665,7 +665,7 @@ public static class InstallerEngine
 
     private static void WriteEnvFile(string envPath, string pythonExe)
     {
-        string[] managed = { "HAUMEA_AUTH_MODE", "HAUMEA_AUTH_SECRET", "HAUMEA_AUTH_REGISTRY", "HAUMEA_PYTHON" };
+        string[] managed = { "HAUMEA_AUTH_MODE", "HAUMEA_AUTH_SECRET", "HAUMEA_AUTH_REGISTRY", "HAUMEA_AUTH_URL", "HAUMEA_PYTHON" };
         var lines = File.Exists(envPath) ? File.ReadAllLines(envPath).ToList() : new List<string>();
         var kept = new List<string>();
         foreach (string line in lines)
@@ -678,10 +678,7 @@ public static class InstallerEngine
         }
         while (kept.Count > 0 && string.IsNullOrWhiteSpace(kept[^1])) kept.RemoveAt(kept.Count - 1);
         if (kept.Count > 0) kept.Add("");
-        kept.Add("# Haumea Setup - licença, login e runtime (gerenciado pelo instalador)");
-        kept.Add("HAUMEA_AUTH_MODE=registry");
-        kept.Add("HAUMEA_AUTH_SECRET=" + InstallerConfig.OfficialSecret);
-        kept.Add("HAUMEA_AUTH_REGISTRY=keys.json");
+        kept.Add("# Haumea Setup - runtime (gerenciado pelo instalador)");
         kept.Add("HAUMEA_PYTHON=\"" + pythonExe + "\"");
         string newText = string.Join("\r\n", kept) + "\r\n";
         string? oldText = File.Exists(envPath) ? File.ReadAllText(envPath) : null;
