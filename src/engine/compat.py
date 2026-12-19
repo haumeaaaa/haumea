@@ -1518,69 +1518,52 @@ def _lp_config_literal(source):
 
 
 def _luaprotect_preprocess(source):
-    """Inline the runner of a LuaProtect loader stub so it runs without runtime HTTP."""
+    """Report unsupported LuaProtect loaders clearly instead of inlining a broken runner."""
     if ("_LP_CONFIG" not in source or "_LP_RUNNER_CONFIG" not in source
             or "loadstring(_s)" not in source or "game.HttpGet, game," not in source):
         return None
     hm = re.search(r'local\s+_h\s*,\s*_n\s*=\s*"([0-9a-fA-F]+)"\s*,\s*(\d+)', source)
-    hm2 = re.search(r'local\s+_H\s*=\s*"([0-9a-fA-F]{64})"', source)
-    if not hm or not hm2:
+    if not hm:
         return None
-    cfg = _lp_config_literal(source)
-    if not cfg:
-        return None
-    hostm = re.search(r'HOST_URL\s*=\s*"([^"]+)"', source)
-    host = (hostm.group(1) if hostm else "https://cdn.luaprotect.dev").rstrip("/")
-    h = hm.group(1)
-    expected_len = int(hm.group(2))
-    expected_hash = hm2.group(1).lower()
-    url = host + "/api/runner-body/" + h
-    try:
-        resp = http_fetch(url, method="GET")
-        if resp["status"] != 200:
-            raise FetchError("HTTP %d" % resp["status"])
-        body = resp["body"]
-        raw = body.encode("utf-8", "replace")
-        if expected_len > 0 and len(raw) != expected_len:
-            raise FetchError("runner size %d != %d" % (len(raw), expected_len))
-        if hashlib.sha256(raw).hexdigest() != expected_hash:
-            raise FetchError("runner hash mismatch")
-    except FetchError as ex:
-        msg = "GET(%s) failed: %s" % (url, ex)
-        out = "__haumea_raise(%s)\n" % lua_quote(msg)
-        return out, {
-            "fetches": 1, "failed": 1, "errors": [msg], "unresolved": [],
-            "needs_game_proxy": False, "notes": ["ERR " + msg],
-        }
-    preamble = (
-        "do\n"
-        "  local _LP_CONFIG = " + cfg + "\n"
-        "  _LP_RUNNER_CONFIG = _LP_CONFIG\n"
-        "  if typeof(getgenv) == \"function\" then pcall(function() getgenv()._LP_RUNNER_CONFIG = _LP_CONFIG end) end\n"
-        "  if typeof(shared) == \"table\" then pcall(function() shared._LP_RUNNER_CONFIG = _LP_CONFIG end) end\n"
-        "  if typeof(_G) == \"table\" then pcall(function() _G._LP_RUNNER_CONFIG = _LP_CONFIG end) end\n"
-        "  if typeof(getrenv) == \"function\" then pcall(function() getrenv()._LP_RUNNER_CONFIG = _LP_CONFIG end) end\n"
-        "end\n"
-    )
-    out = preamble + body + "\n"
-    return out, {
-        "fetches": 2, "failed": 0, "errors": [], "unresolved": [],
-        "needs_game_proxy": False,
-        "notes": ["luaprotect runner inlined (%d bytes)" % len(raw)],
+    prompt = bool(re.search(r'RUNNER_KEY_PROMPT\s*=\s*"?1"?', source))
+    placeholder = bool(re.search(r'script_key\s*=\s*["\'](?:KEY_HERE|YOUR_KEY_HERE|)$' , source, re.M))
+    if prompt or placeholder:
+        msg = ("[LuaProtect] this hub is key-protected and needs a valid LuaProtect key "
+               "(script_key) plus runtime network access; Haumea cannot fetch keys at runtime. "
+               "Use a keyless version of the script.")
+    else:
+        msg = ("[LuaProtect] protected runner needs runtime HTTP/WebSocket and dynamic loadstring "
+               "which are not available in Roblox; use a keyless unprotected version.")
+    return "__haumea_raise(%s)\n" % lua_quote(msg), {
+        "fetches": 0, "failed": 0, "errors": [], "unresolved": [],
+        "needs_game_proxy": False, "notes": ["luaprotect unsupported: " + msg[:160]],
     }
 
 
 _HOSTVM_BUDGET = 55.0
 _DYNAMIC_MARKERS = (
-    "game:HttpGet", "game.HttpGet", "HttpGet(", "HttpPost(", "request(",
-    "http_request", "syn.request", "loadstring(",
+    "game:HttpGet", "game.HttpGet", "game:HttpGetAsync", "HttpGet(", "HttpPost(",
+    "GetAsync(", "HttpPostAsync(", "request(", "http_request", "syn.request",
+    "loadstring(", "loadstring ",
 )
 
 
 def _needs_hostvm(out, meta):
     if meta.get("unresolved") or meta.get("failed"):
         return True
-    return any(m in out for m in _DYNAMIC_MARKERS)
+    if any(m in out for m in _DYNAMIC_MARKERS):
+        return True
+    # Static loadstring inlining can pull in an opaque VM (Luraph/Centurion) that
+    # computes its next loadstring/HTTP calls at runtime without any literal marker.
+    for note in meta.get("notes", []):
+        m = re.match(r"loadstring inlined \((\d+) bytes\)", str(note))
+        if m and int(m.group(1)) >= 4096:
+            return True
+    head = out[:600].lower()
+    if ("luraph obfuscator" in head or "protected by nyxfuscate" in head
+            or "luaguard.noic.fun" in head or "obfuscated with centurion" in head):
+        return True
+    return False
 
 
 def _payload_inlined(payload, out):
@@ -1594,6 +1577,48 @@ def _payload_inlined(payload, out):
         return False
     probe = payload[:600]
     return bool(probe) and ("(function(...)\n" + probe) in out
+
+
+def _collect_runtime_maps(res, out):
+    """Pick runtime HTTP responses / loadstring chunks not already inlined in `out`."""
+    import hostvm
+    out_norm = out.replace("\r\n", "\n").replace("\r", "\n")
+    ls_sources = []
+    seen = set()
+    ls_total = 0
+    for s in res.get("sources") or []:
+        if not s or not s.strip() or hostvm.is_analytics_source(s):
+            continue
+        if s in seen:
+            continue
+        s_norm = s.replace("\r\n", "\n").replace("\r", "\n")
+        # Obfuscated chunks often share the same header; only skip a chunk when
+        # the whole source is already present in the statically rewritten output.
+        if len(s_norm) >= 64 and s_norm in out_norm:
+            continue
+        if ls_total + len(s) > 4 * 1024 * 1024:
+            continue
+        seen.add(s)
+        ls_sources.append(s)
+        ls_total += len(s)
+    http_entries = []
+    http_seen = set()
+    http_total = 0
+    for e in res.get("response_log") or []:
+        body = e.get("resp_body") or ""
+        sig = (e.get("method"), e.get("url"), e.get("body"))
+        if sig in http_seen:
+            continue
+        body_norm = body.replace("\r\n", "\n").replace("\r", "\n")
+        if len(body_norm) >= 64 and body_norm in out_norm:
+            continue
+        sz = len(body) + len(e.get("url") or "") + len(e.get("body") or "")
+        if http_total + sz > 4 * 1024 * 1024:
+            continue
+        http_seen.add(sig)
+        http_entries.append(e)
+        http_total += sz
+    return ls_sources, http_entries
 
 
 def _preprocess_with_hostvm(source, out, meta, depth):
@@ -1612,8 +1637,31 @@ def _preprocess_with_hostvm(source, out, meta, depth):
         "hostvm rounds=%s reqs=%s ls=%s result=%s" % (
             res.get("rounds"), res.get("requests"), res.get("loadstrings"),
             str(res.get("result"))[:120]))
+    if res.get("rounds"):
+        meta["hostvm"] = True
+    ls_sources, http_entries = _collect_runtime_maps(res, out)
+    if ls_sources:
+        meta["runtime_ls"] = ls_sources
+        meta["notes"].append("runtime loadstring map: %d chunk(s), %d bytes not inlined" % (
+            len(ls_sources), sum(len(s) for s in ls_sources)))
+    if http_entries:
+        meta["runtime_http"] = http_entries
+        meta["notes"].append("runtime http map: %d response(s)" % len(http_entries))
     cand = res.get("source")
     if not cand:
+        return out, meta
+    idx = res.get("index")
+    call_args = res.get("ls_call_args") or {}
+    nargs = call_args.get(idx + 1, 0) if isinstance(idx, int) else 0
+    if nargs > 0:
+        meta["notes"].append(
+            "hostvm payload chunk #%s needs %d runtime arg(s); keeping loader with runtime loadstring map" % (
+                idx, nargs))
+        return out, meta
+    if (ls_sources or http_entries) and not meta.get("failed") and "__haumea_raise(" not in out:
+        meta["notes"].append(
+            "runtime maps cover dynamic calls; keeping loader instead of chunk #%s" % idx)
+        meta["hostvm"] = True
         return out, meta
     try:
         c_out, c_meta = preprocess(cand, depth=depth + 1)
@@ -1623,15 +1671,21 @@ def _preprocess_with_hostvm(source, out, meta, depth):
     sha = hashlib.sha256(cand.encode("utf-8", "replace")).hexdigest()
     if _payload_inlined(c_out, out):
         meta["notes"].append("hostvm payload already inlined (%d bytes, sha256 %s, chunk #%s)" % (
-            len(cand), sha[:16], res.get("index")))
+            len(cand), sha[:16], idx))
         return out, meta
     merged = dict(c_meta)
+    if "runtime_http" in meta:
+        merged["runtime_http"] = meta["runtime_http"]
+    if "runtime_ls" in meta:
+        ls_keep = [s for s in meta["runtime_ls"] if s != cand]
+        if ls_keep:
+            merged["runtime_ls"] = ls_keep
     merged["fetches"] = meta.get("fetches", 0) + c_meta.get("fetches", 0)
     merged["failed"] = meta.get("failed", 0) + c_meta.get("failed", 0)
     merged["errors"] = list(meta.get("errors", [])) + list(c_meta.get("errors", []))
     merged["notes"] = (
         ["hostvm payload inlined (%d bytes, sha256 %s, chunk #%s)" % (
-            len(cand), sha[:16], res.get("index"))]
+            len(cand), sha[:16], idx)]
         + list(c_meta.get("notes", []))
     )
     merged["hostvm"] = True

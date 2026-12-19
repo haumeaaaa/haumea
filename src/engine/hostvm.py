@@ -184,6 +184,11 @@ HttpGetAsync = HttpGet
 HttpPost = function(url, body) local r = do_req("POST", url, body or "", { ["Content-Type"] = "application/json" }) return r.Body end
 
 local __bytes = string.byte
+local __real_cg = collectgarbage
+collectgarbage = function(opt, ...)
+  if opt ~= "count" and opt ~= "collect" then return __real_cg("collect") end
+  return __real_cg(opt, ...)
+end
 __track_ls = true
 loadstring = function(src, name)
   if type(src) == "string" then
@@ -198,10 +203,15 @@ loadstring = function(src, name)
     if __force_ls_env then pcall(setfenv, fn, __force_ls_env) end
     if __track_ls then
       return function(...)
-        log("LSC", n)
+        local __na = select("#", ...)
+        local __types = {}
+        for __ti = 1, __na do __types[__ti] = type(select(__ti, ...)) end
+        log("LSC", n, __na, table.concat(__types, ","))
+        print(string.rep(" ", 4200))
         local res = table.pack(pcall(fn, ...))
         if not res[1] then
           log("LSF", n, hx(tostring(res[2]):sub(1, 700)))
+          print(string.rep(" ", 4200))
           error(res[2], 0)
         end
         log("LSR", n)
@@ -219,12 +229,26 @@ local __defers = {}
 local __wait_count = 0
 local __in_thread = false
 local __MAX_WAIT = 300
+local __main_co = nil
+local __main_done = false
+local __main_ok = true
+local __main_err = nil
 local function __resume_thread(co, ...)
   __in_thread = true
   local ok, err = coroutine.resume(co, ...)
   __in_thread = false
-  if not ok then log("THREAD_ERR", hx(tostring(err))) end
-  if coroutine.status(co) == "suspended" then __threads[#__threads + 1] = co end
+  if not ok then
+    local emsg = tostring(err)
+    if __debug_access then
+      local tok, tb = pcall(debug.traceback, co)
+      if tok and type(tb) == "string" and #tb > 0 then emsg = emsg .. "\nTB:\n" .. tb end
+    end
+    if co == __main_co then __main_ok = false; __main_err = emsg end
+    log("THREAD_ERR", hx(emsg))
+  end
+  local st = coroutine.status(co)
+  if co == __main_co and st == "dead" then __main_done = true end
+  if st == "suspended" then __threads[#__threads + 1] = co end
 end
 local function __spawn(f, ...)
   if type(f) ~= "function" then return end
@@ -244,7 +268,7 @@ task = {
     __wait_count = __wait_count + 1
     if __wait_count > __MAX_WAIT then error("__HAUMEA_BUDGET__", 0) end
     if not __in_thread then __drain() end
-    if __in_thread then coroutine.yield(t or 0) end
+    if coroutine.isyieldable() then coroutine.yield(t or 0) end
     return t or 0
   end,
   spawn = function(f, ...) return __spawn(f, ...) end,
@@ -322,23 +346,14 @@ function loadfile(_) error("loadfile is not available", 0) end
 
 math = {}
 for k, v in pairs(__real_math) do math[k] = v end
-function math.random(m, n)
-  __seed = (__seed * 1103515245 + 12345) % 2147483648
-  local r = __seed / 2147483648
-  if m == nil then return r end
-  if n == nil then return math.floor(r * m) + 1 end
-  return math.floor(r * (n - m + 1)) + m
-end
-function math.randomseed(s) __seed = math.floor(tonumber(s) or 0) % 2147483648 end
 
 os = {}
 for k, v in pairs(__real_os) do os[k] = v end
-function os.clock() __clock = __clock + 0.01 return __clock end
-function os.time(t) return 1700000000 end
-function os.date(fmt, t) return __real_os.date(fmt, 1700000000) end
+if not os.clock then os.clock = function() return 0 end end
+if not os.time then os.time = function() return 1700000000 end end
 
-tick = function() __clock = __clock + 0.01 return __clock end
-time = function() return 1700000000 end
+tick = function() return os.clock() end
+time = function() return os.time() end
 
 local function __event()
   local conn = {}
@@ -679,6 +694,23 @@ Rect = __dt("Rect", { "Min", "Max" })
 Random = __dt("Random", {})
 Random.new = function() return { NextInteger = function(_, a) return a or 0 end, NextNumber = function() return 0 end } end
 NumberRange = __dt("NumberRange", { "Min", "Max" })
+Region3 = __dt("Region3", {})
+Region3.new = function() return { __type = "Region3", CFrame = CFrame.new(), Size = __v3(0, 0, 0) } end
+Region3.fromNonRotatedRegion3 = Region3.new
+Region3int16 = __dt("Region3int16", {})
+Vector3int16 = __dt("Vector3int16", { "X", "Y", "Z" })
+Vector2int16 = __dt("Vector2int16", { "X", "Y" })
+PhysicalProperties = __dt("PhysicalProperties", {})
+PhysicalProperties.new = function() return { __type = "PhysicalProperties", Density = 1, Friction = 1, Elasticity = 1, FrictionWeight = 1, ElasticityWeight = 1 } end
+Axes = __dt("Axes", {})
+Faces = __dt("Faces", {})
+DockWidgetPluginGuiInfo = __dt("DockWidgetPluginGuiInfo", {})
+RaycastParams = __dt("RaycastParams", {})
+RaycastParams.new = function() return { __type = "RaycastParams", FilterDescendantsInstances = {}, FilterType = "Default", IgnoreWater = false } end
+OverlapParams = __dt("OverlapParams", {})
+OverlapParams.new = function() return { __type = "OverlapParams", FilterDescendantsInstances = {}, FilterType = "Default", MaxParts = 0 } end
+SharedTable = __dt("SharedTable", {})
+SecurityCapabilities = __dt("SecurityCapabilities", {})
 TweenInfo = __dt("TweenInfo", {})
 Ray = __dt("Ray", { "Origin", "Direction" })
 BrickColor = __dt("BrickColor", { "Name" })
@@ -759,23 +791,25 @@ end
 setfenv(__chunk, __env)
 __genv_table = __env
 __force_ls_env = __env
-local __ok, __err = xpcall(__chunk, function(e)
-  if __debug_access then return tostring(e) .. "\nTB:\n" .. debug.traceback("", 2) end
-  return tostring(e)
-end)
+__main_co = coroutine.create(__chunk)
+__resume_thread(__main_co)
 local __steps = 0
-while (#__threads > 0 or #__defers > 0) and __steps < 300 do
+while (not __main_done or #__threads > 0 or #__defers > 0) and __steps < 300 do
   __steps = __steps + 1
-  if #__threads > 0 then
-    local co = table.remove(__threads, 1)
-    __resume_thread(co)
-  else
+  if #__defers > 0 then
     local d = table.remove(__defers, 1)
     local co = coroutine.create(d[1])
     __resume_thread(co, table.unpack(d, 2, d.n))
+  elseif #__threads > 0 then
+    local co = table.remove(__threads, 1)
+    __resume_thread(co)
   end
 end
-log("RESULT", __ok and "1" or "0", hx(tostring(__err or "")))
+if not __main_done then
+  __main_ok = false
+  __main_err = "__HAUMEA_STEPS__"
+end
+log("RESULT", __main_ok and "1" or "0", hx(tostring(__main_err or "")))
 '''
 
 
@@ -875,6 +909,7 @@ def resolve(source, budget=None, debug=False, place_id=142823291):
     debug_lines = []
     round_trace = []
     last_ls_trace = []
+    ls_call_args = {}
     try:
         for rnd in range(MAX_ROUNDS):
             if time.time() - started > total_budget:
@@ -896,15 +931,28 @@ def resolve(source, budget=None, debug=False, place_id=142823291):
                 stderr = ex.stderr or b""
                 timed_out = True
             reqs, misses, lss, result, ls_errors = _parse_luau_out(raw)
-            if lss:
+            if lss and len(lss) >= len(last_ls):
                 last_ls = lss
+            round_ls_trace = []
+            for ln in raw.splitlines():
+                if ln.startswith(b"[H]\tLSC\t"):
+                    round_ls_trace.append(ln.decode("utf-8", "replace"))
+                    cols = ln.split(b"\t")
+                    if len(cols) >= 4:
+                        try:
+                            cidx = int(cols[2])
+                            nargs = int(cols[3])
+                            if nargs > ls_call_args.get(cidx, 0):
+                                ls_call_args[cidx] = nargs
+                        except ValueError:
+                            pass
+                elif ln.startswith(b"[H]\tLSR\t") or ln.startswith(b"[H]\tLSF\t"):
+                    round_ls_trace.append(ln.decode("utf-8", "replace"))
+            if round_ls_trace:
+                last_ls_trace = round_ls_trace
             if result is not None:
                 last_result = result
                 last_ls_errors = ls_errors
-                last_ls_trace = []
-                for ln in raw.splitlines():
-                    if ln.startswith(b"[H]\tLSC\t") or ln.startswith(b"[H]\tLSR\t") or ln.startswith(b"[H]\tLSF\t"):
-                        last_ls_trace.append(ln.decode("utf-8", "replace"))
                 if debug:
                     debug_lines = []
                     for ln in raw.splitlines():
@@ -972,6 +1020,30 @@ def resolve(source, budget=None, debug=False, place_id=142823291):
                 break
             # Loop again: the replayed responses may unlock the next HTTP call.
         final, final_idx = select_payload(last_ls)
+        runtime_http = []
+        seen_http = set()
+        for (_key, _occ), entry in responses.items():
+            if not isinstance(entry, dict):
+                continue
+            key = _key
+            parts = key.split("\n", 2)
+            if len(parts) < 3:
+                continue
+            method, url, body_part = parts
+            req_body = body_part[1:] if body_part.startswith("B") else None
+            sig = (method, url, req_body)
+            if sig in seen_http:
+                continue
+            seen_http.add(sig)
+            runtime_http.append({
+                "method": method,
+                "url": url,
+                "body": req_body,
+                "status": entry.get("status", 0),
+                "reason": entry.get("reason", "OK"),
+                "headers": entry.get("headers") or {},
+                "resp_body": entry.get("body") or "",
+            })
         return {
             "ok": final is not None,
             "source": final,
@@ -986,7 +1058,9 @@ def resolve(source, budget=None, debug=False, place_id=142823291):
             "debug_lines": debug_lines,
             "round_trace": round_trace,
             "ls_trace": last_ls_trace,
-            "sources": last_ls if debug else None,
+            "ls_call_args": ls_call_args,
+            "sources": last_ls,
+            "response_log": runtime_http,
         }
     finally:
         try:

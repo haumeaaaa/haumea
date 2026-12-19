@@ -137,6 +137,181 @@ def machine_hwid():
     return hashlib.sha256(("haumea|" + "|".join(parts)).encode("utf-8")).hexdigest().upper()
 
 
+def _runtime_ls_prelude(sources):
+    if not sources:
+        return ""
+    entries = []
+    for s in sources:
+        s_norm = s.replace("\r\n", "\n").replace("\r", "\n")
+        raw = s_norm.encode("utf-8", "replace")
+        probe = raw[:24].hex()
+        entries.append(
+            "  {n=%d, p=%s, f=function(...)\n%s\nend}"
+            % (len(raw), C.lua_quote(probe), s_norm)
+        )
+    return (
+        "local __haumea_ls_entries\n"
+        "local function __haumea_ls_probe(s)\n"
+        "  local lim = #s\n"
+        "  if lim > 24 then lim = 24 end\n"
+        "  local t = {}\n"
+        "  for i = 1, lim do t[i] = string.format(\"%02x\", string.byte(s, i)) end\n"
+        "  return table.concat(t)\n"
+        "end\n"
+        "local function loadstring(src, name)\n"
+        "  if type(src) ~= \"string\" then return nil, \"loadstring: source must be a string\" end\n"
+        "  local n = #src\n"
+        "  local p = nil\n"
+        "  for i = 1, #__haumea_ls_entries do\n"
+        "    local e = __haumea_ls_entries[i]\n"
+        "    if e.n == n then\n"
+        "      if p == nil then p = __haumea_ls_probe(src) end\n"
+        "      if e.p == p then return e.f, name end\n"
+        "    end\n"
+        "  end\n"
+        "  return nil, \"Haumea: unresolved loadstring chunk (\" .. n .. \" bytes)\"\n"
+        "end\n"
+        "__haumea_ls_entries = {\n" + ",\n".join(entries) + "\n}\n"
+        "__haumea_env.loadstring = loadstring\n"
+        "__haumea_genv.loadstring = loadstring\n"
+    )
+
+
+def _runtime_http_prelude(entries):
+    if not entries:
+        return ""
+    rows = []
+    for e in entries:
+        hdrs = []
+        for hk, hv in (e.get("headers") or {}).items():
+            hdrs.append("[%s]=%s" % (C.lua_quote(str(hk)), C.lua_quote(str(hv))))
+        body = e.get("body")
+        b_lit = "nil" if body is None else C.lua_string(str(body))
+        rows.append(
+            "  {m=%s, u=%s, b=%s, s=%d, r=%s, h={%s}, d=%s}"
+            % (C.lua_quote(str(e.get("method") or "GET")),
+               C.lua_quote(str(e.get("url") or "")), b_lit,
+               int(e.get("status") or 0), C.lua_quote(str(e.get("reason") or "OK")),
+               ",".join(hdrs), C.lua_string(str(e.get("resp_body") or "")))
+        )
+    return (
+        "local __haumea_rt_http = {\n" + ",\n".join(rows) + "\n}\n"
+        "local function __haumea_http_find(method, url, body)\n"
+        "  method = tostring(method or \"GET\"):upper()\n"
+        "  url = tostring(url or \"\")\n"
+        "  for i = 1, #__haumea_rt_http do\n"
+        "    local e = __haumea_rt_http[i]\n"
+        "    if e.m == method and e.u == url then\n"
+        "      if body == nil then\n"
+        "        if e.b == nil then return e end\n"
+        "      elseif e.b == nil or tostring(e.b) == tostring(body) then\n"
+        "        return e\n"
+        "      end\n"
+        "    end\n"
+        "  end\n"
+        "  return nil\n"
+        "end\n"
+        "local function __haumea_http_body(method, url, body)\n"
+        "  local e = __haumea_http_find(method, url, body)\n"
+        "  if not e then\n"
+        "    __haumea_raise(\"Haumea: \" .. tostring(method) .. \"(\" .. tostring(url) .. \") was not resolved on the host\")\n"
+        "  end\n"
+        "  if e.s == 0 then\n"
+        "    __haumea_raise(\"Haumea: \" .. tostring(method) .. \"(\" .. tostring(url) .. \") failed on the host\")\n"
+        "  end\n"
+        "  return e.d\n"
+        "end\n"
+        "local function __haumea_http_get(url) return __haumea_http_body(\"GET\", url, nil) end\n"
+        "local function __haumea_http_post(url, body) return __haumea_http_body(\"POST\", url, body or \"\") end\n"
+        "local function __haumea_request(t)\n"
+        "  if type(t) ~= \"table\" then return { StatusCode = 0, StatusMessage = \"Bad request\", Success = false, Headers = {}, Body = \"\" } end\n"
+        "  local url = t.Url or t.url or t.URL or \"\"\n"
+        "  local method = t.Method or t.method or \"GET\"\n"
+        "  local body = t.Body\n"
+        "  if body == nil then body = t.body end\n"
+        "  local e = __haumea_http_find(method, url, body)\n"
+        "  if not e then\n"
+        "    __haumea_raise(\"Haumea: request(\" .. tostring(method) .. \" \" .. tostring(url) .. \") was not resolved on the host\")\n"
+        "  end\n"
+        "  return { StatusCode = e.s, StatusMessage = e.r, Success = (e.s >= 200 and e.s < 400), Headers = e.h, Body = e.d }\n"
+        "end\n"
+        "local function HttpGet(url) return __haumea_http_get(url) end\n"
+        "local HttpGetAsync = HttpGet\n"
+        "local function HttpPost(url, body) return __haumea_http_post(url, body) end\n"
+        "request = __haumea_request\n"
+        "http_request = __haumea_request\n"
+        "syn = { request = __haumea_request }\n"
+        "http = { request = __haumea_request }\n"
+        "__haumea_env.HttpGet = HttpGet\n"
+        "__haumea_env.HttpGetAsync = HttpGet\n"
+        "__haumea_env.HttpPost = HttpPost\n"
+        "__haumea_env.request = __haumea_request\n"
+        "__haumea_env.http_request = __haumea_request\n"
+        "__haumea_env.syn = syn\n"
+        "__haumea_env.http = http\n"
+        "local function __haumea_game_http(k, url, body)\n"
+        "  if k == \"HttpPost\" or k == \"HttpPostAsync\" then return __haumea_http_post(url, body) end\n"
+        "  return __haumea_http_get(url)\n"
+        "end\n"
+        "local __haumea_real_hs = __haumea_real_game:GetService(\"HttpService\")\n"
+        "local __haumea_httpservice_proxy = setmetatable({\n"
+        "  GetAsync = function(_, url) return __haumea_http_get(url) end,\n"
+        "  PostAsync = function(_, url, body) return __haumea_http_post(url, body or \"\") end,\n"
+        "}, { __index = function(_, k)\n"
+        "  local v = __haumea_real_hs[k]\n"
+        "  if type(v) == \"function\" then return function(_, ...) return v(__haumea_real_hs, ...) end end\n"
+        "  return v\n"
+        "end })\n"
+    )
+
+
+def _game_proxy_prelude(has_runtime_http):
+    if has_runtime_http:
+        http_case = (
+            "    if k == \"HttpGet\" or k == \"HttpGetAsync\" or k == \"HttpPost\" or k == \"HttpPostAsync\" then\n"
+            "      return function(a, b, c)\n"
+            "        local url, body\n"
+            "        if type(a) == \"string\" then url, body = a, b else url, body = b, c end\n"
+            "        return __haumea_game_http(k, url, body)\n"
+            "      end\n"
+            "    end\n"
+            "    if k == \"GetService\" then\n"
+            "      return function(_, svc)\n"
+            "        if svc == \"HttpService\" then return __haumea_httpservice_proxy end\n"
+            "        return __haumea_real_game:GetService(svc)\n"
+            "      end\n"
+            "    end\n"
+        )
+    else:
+        http_case = (
+            "    if __haumea_http_names[k] then\n"
+            "      return function(_, url)\n"
+            "        __haumea_raise(\"Haumea: \" .. k .. \" needs a static URL (could not resolve \" .. tostring(url) .. \")\")\n"
+            "      end\n"
+            "    end\n"
+        )
+    prefix = (
+        "local __haumea_http_names = { HttpGet = true, HttpGetAsync = true, HttpPost = true }\n"
+        if not has_runtime_http else ""
+    )
+    return (
+        prefix +
+        "local __haumea_game_proxy = setmetatable({}, {\n"
+        "  __type = \"Instance\",\n"
+        "  __index = function(_, k)\n"
+        + http_case +
+        "    local v = __haumea_real_game[k]\n"
+        "    if type(v) == \"function\" then return function(_, ...) return v(__haumea_real_game, ...) end end\n"
+        "    return v\n"
+        "  end,\n"
+        "  __newindex = function(_, k, v) __haumea_real_game[k] = v end,\n"
+        "  __tostring = function() return tostring(__haumea_real_game) end,\n"
+        "})\n"
+        "local game = __haumea_game_proxy\n"
+        "__haumea_env.game = __haumea_game_proxy\n"
+    )
+
+
 def wrap_source(user_source, token, compat_meta=None):
     if compat_meta is None:
         user_source, compat_meta = C.preprocess(user_source)
@@ -201,21 +376,15 @@ def wrap_source(user_source, token, compat_meta=None):
         '__haumea_env.syn = syn\n'
         '__haumea_env.http = http\n'
     )
-    if compat_meta.get("needs_game_proxy"):
-        # Only used when a dynamic HTTP call could not be resolved on the host.
-        prelude += (
-            'local __haumea_http_names = { HttpGet = true, HttpGetAsync = true, HttpPost = true }\n'
-            'local __haumea_game_proxy = setmetatable({}, {__index = function(_, k)\n'
-            '  if __haumea_http_names[k] then\n'
-            '    return function(_, url) __haumea_raise("Haumea: " .. k .. " needs a static URL (could not resolve " .. tostring(url) .. ")") end\n'
-            '  end\n'
-            '  local v = __haumea_real_game[k]\n'
-            '  if type(v) == "function" then return function(_, ...) return v(__haumea_real_game, ...) end end\n'
-            '  return v\n'
-            'end})\n'
-            'local game = __haumea_game_proxy\n'
-            '__haumea_env.game = __haumea_game_proxy\n'
-        )
+    runtime_ls = compat_meta.get("runtime_ls") or []
+    runtime_http = compat_meta.get("runtime_http") or []
+    if runtime_http:
+        prelude += _runtime_http_prelude(runtime_http)
+    if compat_meta.get("needs_game_proxy") or runtime_http:
+        # Only used when HTTP/loadstring calls had to be resolved dynamically on the host.
+        prelude += _game_proxy_prelude(bool(runtime_http))
+    if runtime_ls:
+        prelude += _runtime_ls_prelude(runtime_ls)
     return (
         prelude +
         'local __wt = "' + token + '"\n'
