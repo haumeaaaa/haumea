@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "updatedAt": "2026-01-01T00:00:00.000Z",
+  "count": 1,
+  "keys": [
+    {
+      "id": "00000000-0000-4000-8000-000000000001",
+      "key": "KF-EXAM-PLE0-0000-0000",
+      "label": "Example license",
+      "createdAt": "2026-01-01T00:00:00.000Z",
+      "expiresAt": null,
+      "status": "active",
+      "revokedAt": null,
+      "usedAt": null,
+      "usedBy": null,
+      "usedByName": "",
+      "sig": "0000000000000000000000000000000000000000000000000000000000000000"
+    }
+  ]
+}

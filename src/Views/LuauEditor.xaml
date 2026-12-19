@@ -1,0 +1,46 @@
+<UserControl x:Class="Haumea.Views.LuauEditor"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             mc:Ignorable="d" d:DesignWidth="640" d:DesignHeight="420">
+    <Grid ClipToBounds="True" Background="#FF0E1118">
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="48"/>
+            <ColumnDefinition Width="*"/>
+        </Grid.ColumnDefinitions>
+
+        <!-- Line number gutter (shifted to follow editor scroll) -->
+        <Border Grid.Column="0" Background="#FF0C0F15" BorderBrush="#FF1D2430" BorderThickness="0,0,1,0" ClipToBounds="True">
+            <Border.RenderTransform>
+                <TranslateTransform x:Name="GutterShift" X="0" Y="0"/>
+            </Border.RenderTransform>
+            <TextBlock x:Name="Gutter" Text="1" TextAlignment="Right" Padding="0,12,11,0"
+                       LineHeight="19" LineStackingStrategy="BlockLineHeight"
+                       FontFamily="{StaticResource MonoFontFamily}" FontSize="13"
+                       Foreground="#FF5C687C" IsHitTestVisible="False"/>
+        </Border>
+
+        <!-- Luau code surface -->
+        <RichTextBox x:Name="Box" Grid.Column="1"
+                     Background="Transparent" BorderThickness="0"
+                     Foreground="{StaticResource TextPrimary}"
+                     CaretBrush="{StaticResource AccentCyan}"
+                     SelectionBrush="#337CC4FF"
+                     FontFamily="{StaticResource MonoFontFamily}" FontSize="13"
+                     Padding="12,12,24,24"
+                     AcceptsReturn="True" AcceptsTab="False"
+                     IsUndoEnabled="False"
+                     SpellCheck.IsEnabled="False"
+                     VerticalScrollBarVisibility="Auto"
+                     HorizontalScrollBarVisibility="Auto"
+                     FocusVisualStyle="{x:Null}">
+            <RichTextBox.Document>
+                <FlowDocument PagePadding="0" TextAlignment="Left" LineHeight="19" LineStackingStrategy="BlockLineHeight"
+                              FontFamily="{StaticResource MonoFontFamily}" FontSize="13">
+                    <Paragraph Margin="0" LineHeight="19" LineStackingStrategy="BlockLineHeight"><Run Foreground="#FFE6EBF3"></Run></Paragraph>
+                </FlowDocument>
+            </RichTextBox.Document>
+        </RichTextBox>
+    </Grid>
+</UserControl>

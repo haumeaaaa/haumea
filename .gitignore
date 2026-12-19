@@ -1,0 +1,27 @@
+# Build output
+bin/
+obj/
+publish/
+*.user
+*.suo
+.vs/
+
+# Python caches
+__pycache__/
+*.py[cod]
+
+# Local configuration and secrets
+.env
+.env.*
+!.env.example
+config/*.local
+keys.json
+accounts.json
+settings.json
+roblox_accounts.json
+telemetry.jsonl
+*.log
+
+# OS files
+.DS_Store
+Thumbs.db
