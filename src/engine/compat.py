@@ -2,6 +2,7 @@
 # the Luau compiler sees the script. Injected scripts run inside Roblox's own
 # sandbox where game:HttpGet and friends do not exist, so literal (or statically
 # resolvable) HTTP calls are fetched here on the host and inlined as Lua values.
+import base64
 import gzip
 import hashlib
 import os
@@ -1792,6 +1793,53 @@ def _collect_runtime_maps(res, out):
     return ls_sources, http_entries
 
 
+_B64_DECODER_LUA = (
+    'local __haumea_b64chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"\n'
+    'local function __haumea_b64buf(s, n)\n'
+    '  local map = {}\n'
+    '  for i = 1, 64 do map[string.byte(__haumea_b64chars, i)] = i - 1 end\n'
+    '  local b = buffer.create(n)\n'
+    '  local p = 0\n'
+    '  local i = 1\n'
+    '  local len = #s\n'
+    '  while i + 3 <= len and p < n do\n'
+    '    local a, b2, c, d = string.byte(s, i, i + 3)\n'
+    '    local va, vb = map[a], map[b2]\n'
+    '    if not va or not vb then break end\n'
+    '    local x = va * 262144 + vb * 4096 + (map[c] or 0) * 64 + (map[d] or 0)\n'
+    '    buffer.writeu8(b, p, math.floor(x / 65536) % 256)\n'
+    '    p = p + 1\n'
+    '    if c ~= 61 and p < n then\n'
+    '      buffer.writeu8(b, p, math.floor(x / 256) % 256)\n'
+    '      p = p + 1\n'
+    '    end\n'
+    '    if d ~= 61 and p < n then\n'
+    '      buffer.writeu8(b, p, x % 256)\n'
+    '      p = p + 1\n'
+    '    end\n'
+    '    i = i + 4\n'
+    '  end\n'
+    '  return b\n'
+    'end\n'
+)
+
+
+def _buffer_payload_source(payload, buf):
+    """Inline a loadstring payload that expects a captured runtime buffer argument."""
+    b64 = base64.b64encode(buf).decode("ascii")
+    return (
+        _B64_DECODER_LUA +
+        "local __haumea_buf = __haumea_b64buf(" + lua_string(b64) + ", " + str(len(buf)) + ")\n"
+        "local __haumea_chunk = function(...)\n"
+        + payload + "\nend\n"
+        "local __haumea_res = __haumea_chunk(__haumea_buf)\n"
+        "if type(__haumea_res) == \"function\" then\n"
+        "  return __haumea_res()\n"
+        "end\n"
+        "return __haumea_res\n"
+    )
+
+
 def _preprocess_with_hostvm(source, out, meta, depth):
     """Run the host Luau sandbox to discover payloads that only exist at runtime."""
     if os.environ.get("HAUMEA_NO_HOSTVM") == "1":
@@ -1828,6 +1876,26 @@ def _preprocess_with_hostvm(source, out, meta, depth):
     call_args = res.get("ls_call_args") or {}
     nargs = call_args.get(idx + 1, 0) if isinstance(idx, int) else 0
     if nargs > 0:
+        buf = (res.get("ls_buffers") or {}).get(idx + 1) if isinstance(idx, int) else None
+        if nargs == 1 and buf and not meta.get("failed") and "__haumea_raise(" not in out:
+            inlined = _buffer_payload_source(cand, buf)
+            sha = hashlib.sha256(cand.encode("utf-8", "replace")).hexdigest()
+            bsha = hashlib.sha256(buf).hexdigest()
+            notes = [str(n) for n in (meta.get("notes") or [])
+                     if not str(n).startswith(("runtime loadstring map:", "runtime http map:"))]
+            return inlined, {
+                "fetches": meta.get("fetches", 0),
+                "failed": 0,
+                "errors": [],
+                "unresolved": [],
+                "needs_game_proxy": False,
+                "hostvm": True,
+                "notes": notes + [
+                    "hostvm payload inlined with runtime buffer arg (%d bytes, sha256 %s, chunk #%s; buffer %d bytes, sha256 %s)" % (
+                        len(cand), sha[:16], idx, len(buf), bsha[:16]),
+                    "runtime loader chain skipped; final chunk called directly",
+                ],
+            }
         meta["notes"].append(
             "hostvm payload chunk #%s needs %d runtime arg(s); keeping loader with runtime loadstring map" % (
                 idx, nargs))

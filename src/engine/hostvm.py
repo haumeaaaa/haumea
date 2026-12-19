@@ -5,6 +5,7 @@
 # here on the host (compat.http_fetch). Every loadstring source is captured so
 # the final payload can be inlined for Roblox, where loadstring / dynamic HTTP
 # are not available.
+import base64
 import hashlib
 import json
 import os
@@ -22,10 +23,13 @@ if ENGINE not in sys.path:
 
 LUAU = os.path.join(ENGINE, "tools", "luau.exe")
 MAX_SOURCE_BYTES = 12 * 1024 * 1024
-RUN_TIMEOUT = 7.0
+RUN_TIMEOUT = 10.0
 # A hub that is already running (menu loop, render task) never returns from the
 # final round. Stop it once its output goes quiet instead of burning RUN_TIMEOUT.
 ROUND_IDLE = 1.5
+# A heavy VM chunk (1 MB+) computes silently for over a second before calling the
+# next loadstring; give that round enough silence to reach the next log line.
+ROUND_IDLE_BIG = 4.0
 TOTAL_BUDGET = 55.0
 MAX_ROUNDS = 20
 MAX_FETCH_PER_URL = 2
@@ -195,6 +199,29 @@ local function hx(s)
   s = tostring(s)
   return (s:gsub(".", function(c) return string.format("%02x", string.byte(c)) end))
 end
+local __b64chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+local function b64(s)
+  local out = {}
+  local k = 0
+  local n = #s
+  local i = 1
+  while i <= n do
+    local a, b, c = string.byte(s, i, i + 2)
+    local x = a * 65536 + (b or 0) * 256 + (c or 0)
+    local p1 = math.floor(x / 262144) % 64 + 1
+    local p2 = math.floor(x / 4096) % 64 + 1
+    local p3 = math.floor(x / 64) % 64 + 1
+    local p4 = x % 64 + 1
+    local c1 = string.sub(__b64chars, p1, p1)
+    local c2 = string.sub(__b64chars, p2, p2)
+    local c3 = b and string.sub(__b64chars, p3, p3) or "="
+    local c4 = c and string.sub(__b64chars, p4, p4) or "="
+    k = k + 1
+    out[k] = c1 .. c2 .. c3 .. c4
+    i = i + 3
+  end
+  return table.concat(out)
+end
 local __hwid = __HWID__
 local __clock = 1000
 local __seed = 123456789
@@ -266,6 +293,9 @@ collectgarbage = function(opt, ...)
   return __real_cg(opt, ...)
 end
 __track_ls = true
+__ls_count = 0
+__ls_stack = {}
+__big_buf_seen = false
 loadstring = function(src, name)
   if type(src) == "string" then
     local n = __ls_count + 1
@@ -282,9 +312,31 @@ loadstring = function(src, name)
         local __na = select("#", ...)
         local __types = {}
         for __ti = 1, __na do __types[__ti] = type(select(__ti, ...)) end
-        log("LSC", n, __na, table.concat(__types, ","))
+        log("LSC", n, __na, table.concat(__types, ","), table.concat(__ls_stack, ","))
         print(string.rep(" ", 4200))
+        if not __big_buf_seen then
+          for __ti = 1, __na do
+            local __tv = select(__ti, ...)
+            if type(__tv) == "buffer" then
+              local __bs = buffer.tostring(__tv)
+              if #__bs >= 65536 then
+                __big_buf_seen = true
+                local __enc = b64(__bs)
+                local __step = 16384
+                local __part = 0
+                for __off = 1, #__enc, __step do
+                  __part = __part + 1
+                  log("LB64", n, #__bs, __part, string.sub(__enc, __off, __off + __step - 1))
+                  print(string.rep(" ", 4200))
+                end
+                break
+              end
+            end
+          end
+        end
+        __ls_stack[#__ls_stack + 1] = n
         local res = table.pack(pcall(fn, ...))
+        __ls_stack[#__ls_stack] = nil
         if not res[1] then
           log("LSF", n, hx(tostring(res[2]):sub(1, 700)))
           print(string.rep(" ", 4200))
@@ -1030,6 +1082,9 @@ def resolve(source, budget=None, debug=False, place_id=142823291):
     round_trace = []
     last_ls_trace = []
     ls_call_args = {}
+    ls_buffers = {}
+    ls_stack = {}
+    big_pending = False
     key_bypass = []
     key_bypass_seen = set()
     try:
@@ -1043,7 +1098,10 @@ def resolve(source, budget=None, debug=False, place_id=142823291):
             with open(script_path, "w", encoding="utf-8", newline="\n") as f:
                 f.write(code)
             remain = max(1.0, total_budget - (time.time() - started))
-            raw, stderr, timed_out = _run_luau([LUAU, script_path], min(RUN_TIMEOUT, remain))
+            round_idle = ROUND_IDLE_BIG if big_pending else ROUND_IDLE
+            big_pending = False
+            raw, stderr, timed_out = _run_luau([LUAU, script_path], min(RUN_TIMEOUT, remain),
+                                               idle=round_idle)
             reqs, misses, lss, result, ls_errors = _parse_luau_out(raw)
             if lss and len(lss) >= len(last_ls):
                 last_ls = lss
@@ -1058,10 +1116,36 @@ def resolve(source, budget=None, debug=False, place_id=142823291):
                             nargs = int(cols[3])
                             if nargs > ls_call_args.get(cidx, 0):
                                 ls_call_args[cidx] = nargs
+                            if len(cols) >= 6:
+                                st = cols[5].decode("ascii", "replace")
+                                ls_stack[cidx] = [int(x) for x in st.split(",") if x]
                         except ValueError:
                             pass
                 elif ln.startswith(b"[H]\tLSR\t") or ln.startswith(b"[H]\tLSF\t"):
                     round_ls_trace.append(ln.decode("utf-8", "replace"))
+            lb_parts = {}
+            for m in re.finditer(rb"(?m)^\[H\]\tLB64\t(\d+)\t(\d+)\t(\d+)\t([A-Za-z0-9+/=]+)\r?$", raw):
+                try:
+                    bidx = int(m.group(1))
+                    blen = int(m.group(2))
+                    bpart = int(m.group(3))
+                    btxt = m.group(4).decode("ascii")
+                except ValueError:
+                    continue
+                lb_parts.setdefault((bidx, blen), {})[bpart] = btxt
+            for (bidx, blen), parts in lb_parts.items():
+                if not parts:
+                    continue
+                nparts = max(parts)
+                if len(parts) != nparts or any(i not in parts for i in range(1, nparts + 1)):
+                    continue
+                b64txt = "".join(parts[i] for i in range(1, nparts + 1))
+                try:
+                    data = base64.b64decode(b64txt, validate=True)
+                except Exception:
+                    continue
+                if len(data) == blen and (bidx not in ls_buffers or len(data) > len(ls_buffers[bidx])):
+                    ls_buffers[bidx] = data
             if round_ls_trace:
                 last_ls_trace = round_ls_trace
             if result is not None:
@@ -1124,6 +1208,8 @@ def resolve(source, budget=None, debug=False, place_id=142823291):
                     }
                     responses[(key, o)] = entry
                     last_by_url[ukey] = entry
+                    if len(resp["body"]) >= 200000:
+                        big_pending = True
                     request_log.append({"method": rq["method"], "url": rq["url"][:220],
                                         "status": resp["status"], "len": len(resp["body"]),
                                         "body": (rq["body"] or "")[:300],
@@ -1194,6 +1280,8 @@ def resolve(source, budget=None, debug=False, place_id=142823291):
             "round_trace": round_trace,
             "ls_trace": last_ls_trace,
             "ls_call_args": ls_call_args,
+            "ls_buffers": ls_buffers,
+            "ls_stack": ls_stack,
             "sources": last_ls,
             "response_log": runtime_http,
             "key_bypass": key_bypass,
