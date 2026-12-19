@@ -1639,6 +1639,9 @@ def _preprocess_with_hostvm(source, out, meta, depth):
             str(res.get("result"))[:120]))
     if res.get("rounds"):
         meta["hostvm"] = True
+    if res.get("key_bypass"):
+        meta["key_bypass"] = list(res["key_bypass"])
+        meta["notes"].append("key gate mocked on host: " + ", ".join(res["key_bypass"][:4]))
     ls_sources, http_entries = _collect_runtime_maps(res, out)
     if ls_sources:
         meta["runtime_ls"] = ls_sources

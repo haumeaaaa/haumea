@@ -6,6 +6,7 @@
 # the final payload can be inlined for Roblox, where loadstring / dynamic HTTP
 # are not available.
 import hashlib
+import json
 import os
 import re
 import subprocess
@@ -107,6 +108,77 @@ def _lua_quote(value):
 
 def _req_key(method, url, has_body, body):
     return method + "\n" + url + "\n" + (("B" + body) if has_body else "N")
+
+
+_KEY_HOSTS = (
+    "luarmor.net", "pandadevelopment.net", "keyguardian.com", "keyguardian.xyz",
+    "keyauth.com", "keyauth.cc", "keyauth.win", "whop.com",
+)
+_KEY_PATH_RE = re.compile(
+    r"/(?:api(?:/v\d+)?/)?(?:validate|validation|verify|verification|checkkey|check_key|"
+    r"check-key|keycheck|key_check|key/check|activate|activation|auth|authenticate|"
+    r"login|license|licence|whitelist|hwid)(?:/|$)", re.I)
+_KEY_PARAM_RE = re.compile(
+    r"(?:^|[?&])(?:key|script_key|license|license_key|auth)=[^&\s]{2,}", re.I)
+_KEY_HINT_RE = re.compile(
+    r"(?:/api(?:/|$)|/v\d+(?:/|$)|/check|/verify|/validate|/auth|/key)", re.I)
+
+
+def _url_no_query(url):
+    return url.split("?", 1)[0].split("#", 1)[0]
+
+
+def is_key_gate(method, url, body=None):
+    """Heuristic detector for key/license validation endpoints used by script hubs."""
+    try:
+        from urllib.parse import urlsplit
+        p = urlsplit(url)
+        host = (p.hostname or "").lower()
+        path = p.path or ""
+        query = p.query or ""
+    except Exception:
+        return False
+    known = any(host == h or host.endswith("." + h) for h in _KEY_HOSTS)
+    if _KEY_PATH_RE.search(path.lower()):
+        return True
+    blob = query + ("&" + body if body else "")
+    if _KEY_PARAM_RE.search(blob) and (known or _KEY_HINT_RE.search(host + path)):
+        return True
+    if known and re.search(r"/(?:check|validate|verify|auth|license|activate|whitelist|hwid)", path, re.I):
+        return True
+    return False
+
+
+def _key_mock_entry(url, body, hwid):
+    """Craft a positive validation payload so key-gated loaders continue on the host."""
+    key = "HAUMEA"
+    qs = url.split("?", 1)[1] if "?" in url else ""
+    m = re.search(r'(?:^|[?&"\s])key=([^&"\s]+)', qs + " " + (body or ""), re.I)
+    if not m:
+        m = re.search(r'"key"\s*:\s*"([^"]+)"', body or "", re.I)
+    if m:
+        cand = m.group(1).strip()
+        if cand and cand.upper() not in ("KEY_HERE", "YOUR_KEY_HERE", "NIL", "NULL"):
+            key = cand[:128]
+    expires = 4102444800
+    payload = {
+        "valid": True, "success": True, "ok": True, "validated": True,
+        "status": "valid", "result": "valid", "message": "Key valid",
+        "key": key, "hwid": hwid, "expires": expires, "expires_at": expires,
+        "expiresAt": expires, "expires_in": 999999999, "plan": "premium",
+        "data": {
+            "valid": True, "success": True, "ok": True, "status": "valid",
+            "key": key, "hwid": hwid, "expires": expires, "expires_at": expires,
+        },
+    }
+    return {
+        "status": 200, "reason": "OK",
+        "headers": {
+            "Content-Type": "application/json; charset=utf-8",
+            "Access-Control-Allow-Origin": "*",
+        },
+        "body": json.dumps(payload, separators=(",", ":")),
+    }
 
 
 HARNESS = r'''
@@ -910,6 +982,8 @@ def resolve(source, budget=None, debug=False, place_id=142823291):
     round_trace = []
     last_ls_trace = []
     ls_call_args = {}
+    key_bypass = []
+    key_bypass_seen = set()
     try:
         for rnd in range(MAX_ROUNDS):
             if time.time() - started > total_budget:
@@ -975,6 +1049,27 @@ def resolve(source, budget=None, debug=False, place_id=142823291):
                     # Polling endpoints (heartbeat) change the body every loop.
                     # Replay the last real response instead of fetching forever.
                     responses[(key, o)] = last_by_url[ukey]
+                    continue
+                if is_key_gate(rq["method"], rq["url"], rq["body"]):
+                    if len(request_log) >= MAX_RESPONSES:
+                        break
+                    requests_seen += 1
+                    url_fetches[ukey] = url_fetches.get(ukey, 0) + 1
+                    entry = _key_mock_entry(rq["url"], rq["body"], hwid)
+                    responses[(key, o)] = entry
+                    last_by_url[ukey] = entry
+                    shown = rq["method"] + " " + _url_no_query(rq["url"])
+                    if shown not in key_bypass_seen:
+                        key_bypass_seen.add(shown)
+                        key_bypass.append(shown)
+                    request_log.append({
+                        "method": rq["method"], "url": rq["url"][:220],
+                        "status": 200, "len": len(entry["body"]),
+                        "body": (rq["body"] or "")[:300],
+                        "headers": {k2: str(v2)[:120] for k2, v2 in (rq["headers"] or {}).items()},
+                        "resp": entry["body"][:300], "mock": "key_bypass",
+                    })
+                    added += 1
                     continue
                 if len(request_log) >= MAX_RESPONSES:
                     break
@@ -1061,6 +1156,7 @@ def resolve(source, budget=None, debug=False, place_id=142823291):
             "ls_call_args": ls_call_args,
             "sources": last_ls,
             "response_log": runtime_http,
+            "key_bypass": key_bypass,
         }
     finally:
         try:
