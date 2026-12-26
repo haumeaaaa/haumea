@@ -3,8 +3,11 @@ using System.IO;
 using System.IO.Compression;
 using System.Net;
 using System.Net.Http;
+using System.Reflection;
 using System.Runtime.InteropServices;
+using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 using Microsoft.Win32;
 
 namespace HaumeaSetup;
@@ -50,6 +53,7 @@ public static class InstallerEngine
         bool payloadDir = false;
         bool payloadIsZip = false;
         string? staging = null;
+        ReleaseInfo? release = null;
         try
         {
             Directory.CreateDirectory(tempRoot);
@@ -100,7 +104,9 @@ public static class InstallerEngine
             else
             {
                 rep.Begin(1, "Conectando ao GitHub para baixar o executor...");
-                await DownloadFileAsync(InstallerConfig.PayloadUrl, payloadZip, "o executor Haumea",
+                release = await FetchLatestReleaseAsync(ct).ConfigureAwait(false);
+                string downloadUrl = !string.IsNullOrWhiteSpace(release?.DownloadUrl) ? release!.DownloadUrl : InstallerConfig.PayloadUrl;
+                await DownloadFileAsync(downloadUrl, payloadZip, "o executor Haumea",
                     (read, total, _) =>
                     {
                         double f = total is > 0 ? Math.Clamp((double)read / total.Value, 0, 1) : 0.5;
@@ -112,6 +118,7 @@ public static class InstallerEngine
                 ct.ThrowIfCancellationRequested();
                 rep.Report(0.92, "Conferindo o pacote baixado...");
                 ValidatePayloadZip(payloadZip);
+                VerifyPayloadDigest(payloadZip, release?.AssetDigest);
                 rep.Complete("Executor baixado · " + FormatMb(new FileInfo(payloadZip).Length));
             }
 
@@ -133,7 +140,9 @@ public static class InstallerEngine
             }
             if (!File.Exists(opt.AppExe) || !File.Exists(Path.Combine(opt.InstallDir, "engine", "hiiaka.py")))
                 throw new InvalidOperationException("A instalação do executor ficou incompleta (Haumea.exe ou engine ausente).");
-            rep.Complete("Executor instalado em " + opt.InstallDir);
+            rep.Report(0.98, "Instalando o bootstrapper " + InstallerConfig.LoaderExeName + "...");
+            InstallLoader(opt);
+            rep.Complete("Executor e bootstrapper instalados em " + opt.InstallDir);
 
             // 3. python ----------------------------------------------------------
             rep.Begin(3, "Verificando o Python 3.15...");
@@ -242,7 +251,8 @@ public static class InstallerEngine
             Directory.CreateDirectory(opt.DataDir);
             Directory.CreateDirectory(Path.Combine(opt.DataDir, "scripts"));
             WriteEnvFile(Path.Combine(opt.DataDir, ".env"), opt.PythonExe);
-            WriteRegistry(opt);
+            WriteRegistry(opt, release);
+            if (release != null) WriteLoaderState(opt, release);
             rep.Complete("Python e pastas configurados");
 
             // 6. shortcuts -------------------------------------------------------
@@ -255,9 +265,9 @@ public static class InstallerEngine
             {
                 string desktop = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
                 string programs = Environment.GetFolderPath(Environment.SpecialFolder.Programs);
-                CreateShortcut(Path.Combine(desktop, "Haumea.lnk"), opt.AppExe, opt.InstallDir);
-                CreateShortcut(Path.Combine(programs, "Haumea.lnk"), opt.AppExe, opt.InstallDir);
-                rep.Complete("Atalhos criados · Área da Trabalho e Menu Iniciar");
+                CreateShortcut(Path.Combine(desktop, "Haumea.lnk"), opt.LoaderExe, opt.DataDir, opt.AppExe);
+                CreateShortcut(Path.Combine(programs, "Haumea.lnk"), opt.LoaderExe, opt.DataDir, opt.AppExe);
+                rep.Complete("Atalhos criados · Área da Trabalho e Menu Iniciar (abrem pelo loader)");
             }
 
             // 7. finish ----------------------------------------------------------
@@ -268,15 +278,16 @@ public static class InstallerEngine
             if (!File.Exists(Path.Combine(opt.InstallDir, "engine", "hiiaka.py"))) missing.Add("engine\\hiiaka.py");
             if (!File.Exists(opt.PythonExe)) missing.Add("python.exe");
             if (!File.Exists(Path.Combine(opt.DataDir, ".env"))) missing.Add(".env");
+            if (!File.Exists(opt.LoaderExe)) missing.Add(InstallerConfig.LoaderExeName);
             if (missing.Count > 0)
                 throw new InvalidOperationException("Verificação final falhou: " + string.Join(", ", missing));
             bool launched = false;
             if (!opt.NoLaunch)
             {
-                rep.Report(0.5, "Abrindo o Haumea...");
-                Process.Start(new ProcessStartInfo(opt.AppExe)
+                rep.Report(0.5, "Abrindo o Haumea pelo loader...");
+                Process.Start(new ProcessStartInfo(opt.LoaderExe)
                 {
-                    WorkingDirectory = opt.InstallDir,
+                    WorkingDirectory = opt.DataDir,
                     UseShellExecute = true
                 });
                 launched = true;
@@ -451,6 +462,109 @@ public static class InstallerEngine
         }
         if (!exe || !engine)
             throw new InvalidOperationException("O pacote baixado não contém um Haumea válido.");
+    }
+
+    private static async Task<ReleaseInfo?> FetchLatestReleaseAsync(CancellationToken ct)
+    {
+        try
+        {
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            timeout.CancelAfter(TimeSpan.FromSeconds(15));
+            using var req = new HttpRequestMessage(HttpMethod.Get, InstallerConfig.ReleaseApi);
+            req.Headers.Accept.ParseAdd("application/vnd.github+json");
+            req.Headers.TryAddWithoutValidation("X-GitHub-Api-Version", "2022-11-28");
+            using var resp = await Http.SendAsync(req, timeout.Token).ConfigureAwait(false);
+            if (!resp.IsSuccessStatusCode) return null;
+            string body = await resp.Content.ReadAsStringAsync(timeout.Token).ConfigureAwait(false);
+            using var doc = JsonDocument.Parse(body);
+            var root = doc.RootElement;
+            string tag = root.TryGetProperty("tag_name", out var t) ? (t.GetString() ?? "") : "";
+            if (!root.TryGetProperty("assets", out var assets) || assets.ValueKind != JsonValueKind.Array) return null;
+            foreach (var asset in assets.EnumerateArray())
+            {
+                string name = asset.TryGetProperty("name", out var n) ? (n.GetString() ?? "") : "";
+                if (!name.Equals(InstallerConfig.AppAssetName, StringComparison.OrdinalIgnoreCase)) continue;
+                string url = asset.TryGetProperty("browser_download_url", out var u) ? (u.GetString() ?? "") : "";
+                if (url.Length == 0) continue;
+                return new ReleaseInfo
+                {
+                    TagName = tag,
+                    DownloadUrl = url,
+                    AssetUpdatedAt = asset.TryGetProperty("updated_at", out var up) ? (up.GetString() ?? "") : "",
+                    AssetDigest = asset.TryGetProperty("digest", out var d) ? (d.GetString() ?? "") : ""
+                };
+            }
+            return null;
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch
+        {
+            // Release metadata is best-effort: fall back to the stable latest URL.
+            return null;
+        }
+    }
+
+    private static void VerifyPayloadDigest(string zipPath, string? digest)
+    {
+        if (string.IsNullOrWhiteSpace(digest)) return;
+        string d = digest!.Trim();
+        if (!d.StartsWith("sha256:", StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException("Digest do release em formato inesperado: " + d);
+        string expected = d["sha256:".Length..].Trim();
+        string actual;
+        using (var stream = File.OpenRead(zipPath))
+        using (var sha = SHA256.Create())
+        {
+            actual = Convert.ToHexString(sha.ComputeHash(stream));
+        }
+        if (!actual.Equals(expected, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException("O pacote baixado não confere com o SHA-256 publicado no release (download corrompido ou adulterado).");
+    }
+
+    private static void InstallLoader(InstallerOptions opt)
+    {
+        string? dir = Path.GetDirectoryName(opt.LoaderExe);
+        if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+        using var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream(InstallerConfig.LoaderExeName);
+        if (stream == null)
+            throw new InvalidOperationException("Bootstrap " + InstallerConfig.LoaderExeName + " não está embutido neste instalador.");
+        string part = opt.LoaderExe + ".part";
+        try
+        {
+            using (var dst = new FileStream(part, FileMode.Create, FileAccess.Write, FileShare.None))
+            {
+                stream.CopyTo(dst);
+            }
+            if (new FileInfo(part).Length < 1024)
+                throw new InvalidOperationException("Bootstrap " + InstallerConfig.LoaderExeName + " inválido.");
+            File.Move(part, opt.LoaderExe, overwrite: true);
+        }
+        finally
+        {
+            TryDelete(part);
+        }
+    }
+
+    private static void WriteLoaderState(InstallerOptions opt, ReleaseInfo release)
+    {
+        string stateFile = Path.Combine(opt.DataDir, "loader-state.json");
+        var state = new
+        {
+            loaderVersion = InstallerConfig.Version,
+            releaseTag = release.TagName,
+            assetUpdatedAt = release.AssetUpdatedAt,
+            assetDigest = release.AssetDigest,
+            installedAt = DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ"),
+            pythonExe = opt.PythonExe,
+            installDir = opt.InstallDir,
+            dataDir = opt.DataDir,
+            loaderPath = opt.LoaderExe
+        };
+        string json = JsonSerializer.Serialize(state, new JsonSerializerOptions { WriteIndented = true });
+        File.WriteAllText(stateFile, json + "\r\n", new UTF8Encoding(false));
     }
 
     private static bool PreserveAppFile(string relativePath)
@@ -690,17 +804,24 @@ public static class InstallerEngine
         File.WriteAllText(envPath, newText, new UTF8Encoding(false));
     }
 
-    private static void WriteRegistry(InstallerOptions opt)
+    private static void WriteRegistry(InstallerOptions opt, ReleaseInfo? release)
     {
         using var key = Registry.CurrentUser.CreateSubKey(InstallerConfig.RegistryKeyPath);
         key.SetValue("InstallDir", opt.InstallDir);
         key.SetValue("DataDir", opt.DataDir);
         key.SetValue("PythonPath", opt.PythonExe);
+        key.SetValue("LoaderPath", opt.LoaderExe);
+        key.SetValue("LoaderVersion", InstallerConfig.Version);
         key.SetValue("Version", InstallerConfig.Version);
+        if (release != null)
+        {
+            if (release.TagName.Length > 0) key.SetValue("ReleaseTag", release.TagName);
+            if (release.AssetDigest.Length > 0) key.SetValue("ReleaseDigest", release.AssetDigest);
+        }
         key.SetValue("InstalledAt", DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ"));
     }
 
-    private static void CreateShortcut(string linkPath, string targetExe, string workingDir)
+    private static void CreateShortcut(string linkPath, string targetExe, string workingDir, string iconPath)
     {
         string? dir = Path.GetDirectoryName(linkPath);
         if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
@@ -714,7 +835,8 @@ public static class InstallerEngine
             dynamic shortcut = shell.CreateShortcut(linkPath);
             shortcut.TargetPath = targetExe;
             shortcut.WorkingDirectory = workingDir;
-            shortcut.IconLocation = targetExe + ",0";
+            string icon = string.IsNullOrWhiteSpace(iconPath) ? targetExe : iconPath;
+            shortcut.IconLocation = icon + ",0";
             shortcut.Description = "Haumea - Kuiper Execution Suite";
             shortcut.Save();
         }

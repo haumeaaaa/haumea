@@ -6,6 +6,8 @@ O Haumea **não é gratuito e não funciona sem cadastro**: para usar é obrigat
 
 ![Haumea - Orbit](docs/haumea_orbit.png)
 
+> **Novo dev?** Comece por [docs/DEV_GUIDE.md](docs/DEV_GUIDE.md): setup do ambiente, mapa do código, como rodar o app e a suíte sUNC, e o estado atual do engine. O status detalhado da conformidade sUNC fica em [docs/SUNC.md](docs/SUNC.md).
+
 ---
 
 ## Instalação (um clique)
@@ -16,16 +18,29 @@ O Haumea **não é gratuito e não funciona sem cadastro**: para usar é obrigat
 
 O próprio aplicativo Haumea Setup faz tudo sozinho, sem administrador e sem comandos:
 
-- baixa o pacote oficial do executor Haumea do GitHub;
+- consulta a última release no GitHub e baixa o pacote oficial do executor conferindo o SHA-256 publicado no release;
 - instala o executor em `%LOCALAPPDATA%\Haumea\app`;
+- instala o bootstrapper **`HaumeaLoader.exe`** em `%LOCALAPPDATA%\Haumea\HaumeaLoader.exe`;
 - baixa e instala o Python 3.15 portátil em `%LOCALAPPDATA%\Haumea\python`;
 - instala o Microsoft Edge WebView2 se estiver ausente;
 - grava a configuração de runtime (caminho do Python) em `%LOCALAPPDATA%\Haumea\.env` — o gate de licença é sempre o registro assinado `keys.json` + login;
 - cria as pastas de dados e scripts;
-- cria o atalho **Haumea** na Área de Trabalho e no Menu Iniciar;
-- abre o Haumea pronto para receber a key e o login.
+- cria o atalho **Haumea** na Área de Trabalho e no Menu Iniciar apontando para o loader;
+- abre o Haumea pelo loader, pronto para receber a key e o login.
 
 O instalador mostra o progresso em tempo real, pode ser executado novamente para atualizar/reparar a instalação (idempotente, preserva `keys.json`, `accounts.json`, `settings.json`, scripts e linhas pessoais do `.env`) e gera log em `%LOCALAPPDATA%\Haumea\setup.log`.
+
+### Atualizações e compatibilidade com Roblox
+
+O atalho **Haumea** abre o `HaumeaLoader.exe` (o loader original). A cada execução ele:
+
+1. consulta `releases/latest` no GitHub e compara tag, data e digest do asset `Haumea-app-win-x64.zip`;
+2. baixa o zip quando há versão nova, confere o SHA-256 do digest e espelha o conteúdo em `%LOCALAPPDATA%\Haumea\app` (preservando `.env*`);
+3. garante Python 3.15 + dependências e abre o `Haumea.exe`.
+
+Se você baixar um `HaumeaLoader.exe` mais novo (asset da release ou enviado pelo dono) e executá-lo de qualquer pasta, ele se copia para `%LOCALAPPDATA%\Haumea\HaumeaLoader.exe` e atualiza a instalação.
+
+O engine só injeta em builds do Roblox listadas em `src/engine/roblox_compat.json` (atualmente `version-52ce6b53b208434f`, Roblox Player `0.751.0.7511605`). Se o Roblox instalado/aberto for outra build — ou se o Roblox mais recente publicado ainda não estiver no manifesto — `hiiaka.py`, `inject.py` e `probe.py` retornam `roblox_unsupported`, o Dock mostra `UNSUPPORTED` / `ROBLOX UNSUPPORTED` e os botões **Inject**, **Auto Inject** e **Execute** ficam bloqueados. Para atualizar, abra o Haumea pelo loader quando o dono publicar a release compatível.
 
 ### Requisitos
 
@@ -44,6 +59,12 @@ Para compilar e empacotar o Haumea a partir do código-fonte:
 dotnet publish .\src\Haumea.csproj -c Release -r win-x64 --self-contained true -p:DebugType=none -o .\publish
 ```
 
+Para compilar o bootstrap (obrigatório antes do setup, que embute o `HaumeaLoader.exe`):
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\loader\build.ps1
+```
+
 Para gerar o instalador desktop:
 
 ```powershell
@@ -52,7 +73,7 @@ dotnet publish .\installer\HaumeaSetup\HaumeaSetup.csproj -c Release -r win-x64 
   -p:DebugType=none -o .\installer-publish
 ```
 
-O pacote `Haumea-app-win-x64.zip` publicado nas Releases é o conteúdo de `publish/` compactado (com `Haumea.exe` e `engine/` na raiz do zip).
+O pacote `Haumea-app-win-x64.zip` publicado nas Releases é o conteúdo de `publish/` compactado (com `Haumea.exe` e `engine/` na raiz do zip). A release publica também `HaumeaSetup.exe` e `HaumeaLoader.exe`.
 
 Também é possível usar o instalador em modo silencioso/automação:
 
@@ -90,7 +111,7 @@ O registro oficial assinado (`keys.json`) é distribuído pelo dono do Haumea e 
 ## Como usar
 
 1. **Abra o Roblox** e entre no jogo.
-2. **Abra o Haumea** pelo atalho da Área de Trabalho, faça login com sua conta (nome + senha) e aguarde o status `DOCKED` quando o jogo for detectado. Se precisar, selecione o processo em **Dock** e clique em **Attach**.
+2. **Abra o Haumea** pelo atalho da Área de Trabalho (o loader confere e aplica a atualização antes de abrir o app), faça login com sua conta (nome + senha) e aguarde o status `DOCKED` quando o jogo for detectado. Se precisar, selecione o processo em **Dock** e clique em **Attach**. Se o Dock mostrar `ROBLOX UNSUPPORTED`, a build do Roblox ainda não é suportada por este Haumea: abra o loader para atualizar.
 3. **Clique em Inject** no Orbit - ou ligue o toggle **Auto Inject** para preparar novos alvos sozinho.
 4. **Escreva ou cole seu script Luau** no editor do Orbit e pressione **F5** (ou **Ctrl+Enter**, ou clique em **Execute**).
 5. O resultado aparece na aba e no histórico em **Telemetry**. Use **Belt** para guardar scripts e **Auto-Execute** para rodá-los em intervalos.
@@ -127,6 +148,10 @@ O registro oficial assinado (`keys.json`) é distribuído pelo dono do Haumea e 
 |---|---|
 | `src/` | Aplicativo Haumea (WPF, .NET 9) e engine Python em `src/engine/` |
 | `installer/HaumeaSetup/` | Instalador desktop one-click (`HaumeaSetup.exe`) |
+| `loader/` | Fonte C# do bootstrap `HaumeaLoader.exe` (que embute `HaumeaLoader.cmd`) e `build.ps1` |
+| `ui-rust/` | Front alternativo experimental em Rust/GPUI (WIP, ver `ui-rust/README.md`) |
+| `workspace/unc/kaiddd/` | Suíte de conformidade Kawaii-sUNC usada para validar o engine |
+| `tools/sunc/` | Driver do daemon no jogo e scripts para rodar a suíte sUNC |
 | `docs/` | Documentação técnica e capturas de tela |
 | `config/` | Exemplo de configuração (`haumea.env.example`) |
 | `install.ps1`, `install.cmd` | Instalador alternativo via PowerShell (desenvolvimento) |
@@ -134,8 +159,12 @@ O registro oficial assinado (`keys.json`) é distribuído pelo dono do Haumea e 
 ### Dados e configurações
 
 - `%LOCALAPPDATA%\Haumea\app` - executável e engine do Haumea
+- `%LOCALAPPDATA%\Haumea\HaumeaLoader.exe` - bootstrapper instalado pelo setup (alvo dos atalhos)
 - `%LOCALAPPDATA%\Haumea\python` - Python 3.15 portátil instalado pelo setup
 - `%LOCALAPPDATA%\Haumea\.env` - configuração de licença e runtime gravada pelo setup
+- `%LOCALAPPDATA%\Haumea\loader-state.json` - release instalada (tag, data, digest) e caminho do loader
+- `%LOCALAPPDATA%\Haumea\loader.log` - log do loader
+- `%LOCALAPPDATA%\Haumea\roblox_latest.json` - cache (10 min) da última versão do Roblox Player consultada pelo gate
 - `%LOCALAPPDATA%\Haumea\keys.json` - registro oficial assinado de keys
 - `%LOCALAPPDATA%\Haumea\accounts.json` - contas locais (nome, hash de senha, key vinculada)
 - `%LOCALAPPDATA%\Haumea\settings.json` - preferências e sessão salva

@@ -10,47 +10,14 @@
         Background="Transparent"
         WindowStartupLocation="CenterScreen"
         Icon="pack://application:,,,/Assets/haumea.ico"
-        FontFamily="Segoe UI"
+        FontFamily="{DynamicResource UiFont}"
         TextOptions.TextFormattingMode="Display"
         UseLayoutRounding="True"
         SnapsToDevicePixels="True">
     <Window.Resources>
-        <SolidColorBrush x:Key="TextPrimary" Color="#EEF2F8"/>
-        <SolidColorBrush x:Key="TextSecondary" Color="#B9C2D2"/>
-        <SolidColorBrush x:Key="TextMuted" Color="#7C879B"/>
-        <SolidColorBrush x:Key="AccentCyan" Color="#7CC4FF"/>
-        <SolidColorBrush x:Key="CardBg" Color="#FF131925"/>
-        <SolidColorBrush x:Key="CardBorder" Color="#FF262E3C"/>
-        <SolidColorBrush x:Key="ControlBg" Color="#FF1A2230"/>
-        <SolidColorBrush x:Key="ControlHover" Color="#FF222C3D"/>
-
-        <LinearGradientBrush x:Key="WindowBg" StartPoint="0,0" EndPoint="1,1">
-            <GradientStop Color="#FF0E131C" Offset="0"/>
-            <GradientStop Color="#FF0A0D13" Offset="1"/>
-        </LinearGradientBrush>
-        <LinearGradientBrush x:Key="TitleBarBg" StartPoint="0,0" EndPoint="1,0">
-            <GradientStop Color="#FF101620" Offset="0"/>
-            <GradientStop Color="#FF0C1017" Offset="1"/>
-        </LinearGradientBrush>
-        <LinearGradientBrush x:Key="PrimaryBrush" StartPoint="0,0" EndPoint="1,1">
-            <GradientStop Color="#FF8AD1FF" Offset="0"/>
-            <GradientStop Color="#FF6FB8FF" Offset="1"/>
-        </LinearGradientBrush>
-        <LinearGradientBrush x:Key="PrimaryHoverBrush" StartPoint="0,0" EndPoint="1,1">
-            <GradientStop Color="#FF9BD9FF" Offset="0"/>
-            <GradientStop Color="#FF82C4FF" Offset="1"/>
-        </LinearGradientBrush>
-        <LinearGradientBrush x:Key="PrimaryPressedBrush" StartPoint="0,0" EndPoint="1,1">
-            <GradientStop Color="#FF6BB2F0" Offset="0"/>
-            <GradientStop Color="#FF5EA4E6" Offset="1"/>
-        </LinearGradientBrush>
-        <LinearGradientBrush x:Key="ProgressBrush" StartPoint="0,0" EndPoint="1,0">
-            <GradientStop Color="#FF6FAEFF" Offset="0"/>
-            <GradientStop Color="#FF93A2FF" Offset="1"/>
-        </LinearGradientBrush>
 
         <Style x:Key="GhostButton" TargetType="Button">
-            <Setter Property="Foreground" Value="#B9C2D2"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextSecondary}"/>
             <Setter Property="Background" Value="Transparent"/>
             <Setter Property="FontSize" Value="12"/>
             <Setter Property="Cursor" Value="Hand"/>
@@ -63,11 +30,11 @@
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="#FF1D2534"/>
-                                <Setter TargetName="Cp" Property="TextElement.Foreground" Value="#EEF2F8"/>
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource ControlHover}"/>
+                                <Setter TargetName="Cp" Property="TextElement.Foreground" Value="{DynamicResource TextPrimary}"/>
                             </Trigger>
                             <Trigger Property="IsPressed" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="#FF161C28"/>
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource ControlBg}"/>
                             </Trigger>
                             <Trigger Property="IsEnabled" Value="False">
                                 <Setter TargetName="Bd" Property="Opacity" Value="0.35"/>
@@ -79,8 +46,8 @@
         </Style>
 
         <Style x:Key="PrimaryButton" TargetType="Button">
-            <Setter Property="Foreground" Value="#06121E"/>
-            <Setter Property="FontFamily" Value="Bahnschrift, Segoe UI"/>
+            <Setter Property="Foreground" Value="{DynamicResource PrimaryForeground}"/>
+            <Setter Property="FontFamily" Value="{DynamicResource UiFont}"/>
             <Setter Property="FontSize" Value="15"/>
             <Setter Property="FontWeight" Value="SemiBold"/>
             <Setter Property="Height" Value="48"/>
@@ -88,19 +55,19 @@
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
-                        <Border x:Name="Bd" CornerRadius="11" Background="{StaticResource PrimaryBrush}">
+                        <Border x:Name="Bd" CornerRadius="11" Background="{DynamicResource PrimaryBrush}">
                             <ContentPresenter x:Name="Cp" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="{StaticResource PrimaryHoverBrush}"/>
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource PrimaryHoverBrush}"/>
                             </Trigger>
                             <Trigger Property="IsPressed" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="{StaticResource PrimaryPressedBrush}"/>
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource PrimaryPressedBrush}"/>
                             </Trigger>
                             <Trigger Property="IsEnabled" Value="False">
-                                <Setter TargetName="Bd" Property="Background" Value="#FF1A2230"/>
-                                <Setter TargetName="Cp" Property="TextElement.Foreground" Value="#FF6B778B"/>
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource ControlBg}"/>
+                                <Setter TargetName="Cp" Property="TextElement.Foreground" Value="{DynamicResource TextMuted}"/>
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -114,8 +81,8 @@
                 <Setter.Value>
                     <ControlTemplate TargetType="ProgressBar">
                         <Grid>
-                            <Border x:Name="PART_Track" CornerRadius="4" Background="#FF1D2430"/>
-                            <Border x:Name="PART_Indicator" CornerRadius="4" HorizontalAlignment="Left" Background="{StaticResource ProgressBrush}"/>
+                            <Border x:Name="PART_Track" CornerRadius="4" Background="{DynamicResource ControlBg}"/>
+                            <Border x:Name="PART_Indicator" CornerRadius="4" HorizontalAlignment="Left" Background="{DynamicResource ProgressBrush}"/>
                         </Grid>
                     </ControlTemplate>
                 </Setter.Value>
@@ -123,7 +90,7 @@
         </Style>
     </Window.Resources>
 
-    <Border Margin="18" CornerRadius="18" Background="{StaticResource WindowBg}" BorderBrush="{StaticResource CardBorder}" BorderThickness="1">
+    <Border Margin="18" CornerRadius="18" Background="{DynamicResource WindowBg}" BorderBrush="{DynamicResource CardBorder}" BorderThickness="1">
         <Border.Effect>
             <DropShadowEffect BlurRadius="26" ShadowDepth="0" Opacity="0.6" Color="#000000"/>
         </Border.Effect>
@@ -134,8 +101,12 @@
                 <RowDefinition Height="Auto"/>
             </Grid.RowDefinitions>
 
+            <!-- Animated-ready theme photo backdrop from the shared Haumea theme -->
+            <Border Grid.RowSpan="3" CornerRadius="18" IsHitTestVisible="False" Background="{DynamicResource WindowBackdropBrush}" Opacity="0.92"/>
+            <Border Grid.RowSpan="3" CornerRadius="18" IsHitTestVisible="False" Background="{DynamicResource WindowVeilBrush}"/>
+
             <!-- Title bar -->
-            <Border Grid.Row="0" Background="{StaticResource TitleBarBg}" CornerRadius="18,18,0,0" MouseLeftButtonDown="TitleBar_MouseLeftButtonDown">
+            <Border Grid.Row="0" Background="{DynamicResource TitleBarBg}" CornerRadius="18,18,0,0" BorderBrush="{DynamicResource CardBorder}" BorderThickness="0,0,0,1" MouseLeftButtonDown="TitleBar_MouseLeftButtonDown">
                 <Grid Margin="18,0,10,0">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="Auto"/>
@@ -144,8 +115,8 @@
                     </Grid.ColumnDefinitions>
                     <Image Source="pack://application:,,,/Assets/haumea.png" Width="24" Height="24" VerticalAlignment="Center" RenderOptions.BitmapScalingMode="HighQuality"/>
                     <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Margin="10,0,0,0">
-                        <TextBlock Text="HAUMEA SETUP" FontFamily="Bahnschrift, Segoe UI" FontSize="12" FontWeight="SemiBold" Foreground="#DCE5F2"/>
-                        <TextBlock Text="  ·  Instalador oficial" FontSize="12" Foreground="{StaticResource TextMuted}"/>
+                        <TextBlock Text="HAUMEA SETUP" FontFamily="{DynamicResource UiFont}" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}"/>
+                        <TextBlock Text="  ·  Instalador oficial" FontSize="12" Foreground="{DynamicResource TextMuted}"/>
                     </StackPanel>
                     <Button x:Name="CloseButton" Grid.Column="2" Click="CloseButton_Click" Style="{StaticResource GhostButton}" Content="✕" Width="34" Height="30" Padding="0" FontSize="13" ToolTip="Fechar"/>
                 </Grid>
@@ -160,27 +131,27 @@
                         <ColumnDefinition Width="Auto"/>
                         <ColumnDefinition Width="*"/>
                     </Grid.ColumnDefinitions>
-                    <Border Width="76" Height="76" CornerRadius="20" Background="#FF10151F" BorderBrush="{StaticResource CardBorder}" BorderThickness="1">
+                    <Border Width="76" Height="76" CornerRadius="20" Background="{DynamicResource ControlBg}" BorderBrush="{DynamicResource CardBorder}" BorderThickness="1">
                         <Image Source="pack://application:,,,/Assets/haumea.png" Width="56" Height="56" RenderOptions.BitmapScalingMode="HighQuality"/>
                     </Border>
                     <StackPanel Grid.Column="1" Margin="18,2,0,0" VerticalAlignment="Center">
-                        <TextBlock Text="Haumea" FontFamily="Bahnschrift, Segoe UI" FontSize="32" FontWeight="SemiBold" Foreground="{StaticResource TextPrimary}"/>
-                        <TextBlock Text="Um clique. Tudo pronto no seu PC." FontFamily="Bahnschrift, Segoe UI" FontSize="15" Foreground="{StaticResource AccentCyan}" Margin="0,1,0,0"/>
+                        <TextBlock Text="Haumea" FontFamily="{DynamicResource UiFont}" FontSize="32" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}"/>
+                        <TextBlock Text="Um clique. Tudo pronto no seu PC." FontFamily="{DynamicResource UiFont}" FontSize="15" Foreground="{DynamicResource AccentCyan}" Margin="0,1,0,0"/>
                         <TextBlock Text="Instala o executor Haumea, o Python 3.15, o WebView2, a licença (key + login) e os atalhos automaticamente."
-                                   FontSize="12.5" Foreground="{StaticResource TextMuted}" TextWrapping="Wrap" Margin="0,5,0,0"/>
+                                   FontSize="12.5" Foreground="{DynamicResource TextMuted}" TextWrapping="Wrap" Margin="0,5,0,0"/>
                     </StackPanel>
                 </Grid>
 
                 <!-- Steps card -->
-                <Border Margin="0,16,0,0" Padding="18,14" CornerRadius="14" Background="{StaticResource CardBg}" BorderBrush="{StaticResource CardBorder}" BorderThickness="1">
+                <Border Margin="0,16,0,0" Padding="18,14" CornerRadius="14" Background="{DynamicResource CardBg}" BorderBrush="{DynamicResource CardBorder}" BorderThickness="1">
                     <StackPanel>
                         <Grid Margin="0,0,0,8">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*"/>
                                 <ColumnDefinition Width="Auto"/>
                             </Grid.ColumnDefinitions>
-                            <TextBlock Text="INSTALAÇÃO" FontFamily="Bahnschrift, Segoe UI" FontSize="11" FontWeight="SemiBold" Foreground="{StaticResource TextMuted}"/>
-                            <TextBlock x:Name="DestinationText" Grid.Column="1" FontSize="11" Foreground="{StaticResource TextMuted}" TextTrimming="CharacterEllipsis" MaxWidth="420" ToolTipService.ShowDuration="15000"/>
+                            <TextBlock Text="INSTALAÇÃO" FontFamily="{DynamicResource UiFont}" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource TextMuted}"/>
+                            <TextBlock x:Name="DestinationText" Grid.Column="1" FontSize="11" Foreground="{DynamicResource TextMuted}" TextTrimming="CharacterEllipsis" MaxWidth="420" ToolTipService.ShowDuration="15000"/>
                         </Grid>
                         <ItemsControl ItemsSource="{Binding Steps}">
                             <ItemsControl.ItemTemplate>
@@ -195,7 +166,7 @@
                                             <TextBlock Text="{Binding Glyph}" Foreground="{Binding GlyphBrush}" FontSize="11" FontWeight="Bold" HorizontalAlignment="Center" VerticalAlignment="Center" FontFamily="Segoe UI Symbol, Segoe UI"/>
                                         </Border>
                                         <TextBlock Grid.Column="1" Text="{Binding Title}" Foreground="{Binding TitleBrush}" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center"/>
-                                        <TextBlock Grid.Column="2" Text="{Binding Detail}" Foreground="{StaticResource TextMuted}" FontSize="11.5" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" ToolTip="{Binding Detail}"/>
+                                        <TextBlock Grid.Column="2" Text="{Binding Detail}" Foreground="{DynamicResource TextMuted}" FontSize="11.5" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" ToolTip="{Binding Detail}"/>
                                     </Grid>
                                 </DataTemplate>
                             </ItemsControl.ItemTemplate>
@@ -215,18 +186,18 @@
                             <ColumnDefinition Width="*"/>
                             <ColumnDefinition Width="Auto"/>
                         </Grid.ColumnDefinitions>
-                        <TextBlock x:Name="StatusText" Text="Pronto para instalar" FontFamily="Bahnschrift, Segoe UI" FontSize="13.5" FontWeight="SemiBold" Foreground="{StaticResource TextPrimary}"/>
-                        <TextBlock x:Name="PercentText" Grid.Column="1" Text="0%" FontFamily="Bahnschrift, Segoe UI" FontSize="13.5" FontWeight="SemiBold" Foreground="{StaticResource AccentCyan}"/>
+                        <TextBlock x:Name="StatusText" Text="Pronto para instalar" FontFamily="{DynamicResource UiFont}" FontSize="13.5" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}"/>
+                        <TextBlock x:Name="PercentText" Grid.Column="1" Text="0%" FontFamily="{DynamicResource UiFont}" FontSize="13.5" FontWeight="SemiBold" Foreground="{DynamicResource AccentCyan}"/>
                     </Grid>
                     <ProgressBar x:Name="Bar" Grid.Row="1" Margin="0,8,0,0" Minimum="0" Maximum="100" Value="0" Style="{StaticResource ModernProgress}"/>
-                    <TextBlock x:Name="DetailText" Grid.Row="2" Margin="0,7,0,0" Text="Clique em Instalar Haumea para começar." FontSize="11.5" Foreground="{StaticResource TextMuted}" TextTrimming="CharacterEllipsis"/>
+                    <TextBlock x:Name="DetailText" Grid.Row="2" Margin="0,7,0,0" Text="Clique em Instalar Haumea para começar." FontSize="11.5" Foreground="{DynamicResource TextMuted}" TextTrimming="CharacterEllipsis"/>
                 </Grid>
             </StackPanel>
 
             <!-- Footer -->
             <StackPanel Grid.Row="2" Margin="30,14,30,20">
-                <Border x:Name="ErrorBox" Visibility="Collapsed" CornerRadius="10" Background="#FF2A151D" BorderBrush="#FF5A2633" BorderThickness="1" Padding="12,9" Margin="0,0,0,12">
-                    <TextBlock x:Name="ErrorText" Foreground="#FFF2A6B8" FontSize="12" TextWrapping="Wrap"/>
+                <Border x:Name="ErrorBox" Visibility="Collapsed" CornerRadius="10" Background="{DynamicResource ErrorBoxBg}" BorderBrush="{DynamicResource ErrorBoxBorder}" BorderThickness="1" Padding="12,9" Margin="0,0,0,12">
+                    <TextBlock x:Name="ErrorText" Foreground="{DynamicResource ErrorText}" FontSize="12" TextWrapping="Wrap"/>
                 </Border>
 
                 <Grid>
@@ -236,14 +207,14 @@
                     </Grid.ColumnDefinitions>
                     <StackPanel VerticalAlignment="Center">
                         <Button x:Name="DetailsButton" Content="Mostrar detalhes técnicos ▾" Click="DetailsButton_Click" Style="{StaticResource GhostButton}" HorizontalAlignment="Left" Padding="0,2" FontSize="11.5"/>
-                        <TextBlock Text="Windows 10/11 · não precisa de administrador · instala em %LOCALAPPDATA%\Haumea" FontSize="11" Foreground="{StaticResource TextMuted}" Margin="0,4,0,0"/>
+                        <TextBlock Text="Windows 10/11 · não precisa de administrador · instala em %LOCALAPPDATA%\Haumea" FontSize="11" Foreground="{DynamicResource TextMuted}" Margin="0,4,0,0"/>
                     </StackPanel>
                     <Button x:Name="InstallButton" Grid.Column="1" Content="Instalar Haumea" Click="InstallButton_Click" Style="{StaticResource PrimaryButton}" Width="240" VerticalAlignment="Center"/>
                 </Grid>
 
-                <Border x:Name="LogPanel" Visibility="Collapsed" Margin="0,12,0,0" CornerRadius="10" Background="#FF0C1017" BorderBrush="{StaticResource CardBorder}" BorderThickness="1" Padding="10,8">
-                    <TextBox x:Name="LogBox" IsReadOnly="True" Background="Transparent" BorderThickness="0" Foreground="#FF9FB0C8"
-                             FontFamily="Consolas" FontSize="11" Height="104" TextWrapping="NoWrap"
+                <Border x:Name="LogPanel" Visibility="Collapsed" Margin="0,12,0,0" CornerRadius="10" Background="{DynamicResource InputBg}" BorderBrush="{DynamicResource CardBorder}" BorderThickness="1" Padding="10,8">
+                    <TextBox x:Name="LogBox" IsReadOnly="True" Background="Transparent" BorderThickness="0" Foreground="{DynamicResource TextSecondary}"
+                             FontFamily="{DynamicResource MonoFont}" FontSize="11" Height="104" TextWrapping="NoWrap"
                              VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto"/>
                 </Border>
             </StackPanel>

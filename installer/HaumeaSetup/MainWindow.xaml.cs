@@ -22,6 +22,8 @@ public partial class MainWindow : Window
     public MainWindow(string[] args)
     {
         _options = InstallerOptions.Parse(args);
+        InstallerTheme.Initialize(_options.DataDir);
+        InstallerTheme.Apply(Application.Current);
         InitializeComponent();
         DataContext = this;
         DestinationText.Text = "Destino: " + _options.InstallDir;
@@ -176,19 +178,19 @@ public enum StepState
 
 public sealed class StepItem : INotifyPropertyChanged
 {
-    private static readonly Brush PendingBg = Freeze("#FF1A2230");
-    private static readonly Brush PendingFg = Freeze("#FF7C879B");
-    private static readonly Brush RunningBg = Freeze("#FF17324A");
-    private static readonly Brush RunningFg = Freeze("#FF8AD1FF");
-    private static readonly Brush DoneBg = Freeze("#FF15382F");
-    private static readonly Brush DoneFg = Freeze("#FF5FD3A5");
-    private static readonly Brush WarningBg = Freeze("#FF3A2F16");
-    private static readonly Brush WarningFg = Freeze("#FFE8BD6B");
-    private static readonly Brush FailedBg = Freeze("#FF3D1B26");
-    private static readonly Brush FailedFg = Freeze("#FFF07A93");
-    private static readonly Brush TitleDefault = Freeze("#FFB9C2D2");
-    private static readonly Brush TitleActive = Freeze("#FFEEF2F8");
-    private static readonly Brush TitleMuted = Freeze("#FF667287");
+    private static Brush PendingBg => InstallerTheme.Brush("StepPendingBg");
+    private static Brush PendingFg => InstallerTheme.Brush("StepPendingFg");
+    private static Brush RunningBg => InstallerTheme.Brush("StepRunningBg");
+    private static Brush RunningFg => InstallerTheme.Brush("StepRunningFg");
+    private static Brush DoneBg => InstallerTheme.Brush("StepDoneBg");
+    private static Brush DoneFg => InstallerTheme.Brush("StepDoneFg");
+    private static Brush WarningBg => InstallerTheme.Brush("StepWarningBg");
+    private static Brush WarningFg => InstallerTheme.Brush("StepWarningFg");
+    private static Brush FailedBg => InstallerTheme.Brush("StepFailedBg");
+    private static Brush FailedFg => InstallerTheme.Brush("StepFailedFg");
+    private static Brush TitleDefault => InstallerTheme.Brush("StepTitleDefault");
+    private static Brush TitleActive => InstallerTheme.Brush("StepTitleActive");
+    private static Brush TitleMuted => InstallerTheme.Brush("StepTitleDefault");
 
     private StepState _state = StepState.Pending;
     private string _detail = "Aguardando";
@@ -262,13 +264,6 @@ public sealed class StepItem : INotifyPropertyChanged
         OnPropertyChanged(nameof(GlyphBrush));
         OnPropertyChanged(nameof(TitleBrush));
         OnPropertyChanged(nameof(Glyph));
-    }
-
-    private static Brush Freeze(string hex)
-    {
-        var b = (SolidColorBrush)new BrushConverter().ConvertFromString(hex)!;
-        b.Freeze();
-        return b;
     }
 
     public event PropertyChangedEventHandler? PropertyChanged;

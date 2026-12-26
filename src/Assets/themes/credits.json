@@ -1,0 +1,74 @@
+{
+  "default-1": {
+    "source": "NASA",
+    "id": "carina_nebula",
+    "url": "https://images-assets.nasa.gov/image/carina_nebula/carina_nebula~large.jpg",
+    "license": "Public domain (NASA)"
+  },
+  "default-2": {
+    "source": "NASA",
+    "id": "GSFC_20171208_Archive_e000842",
+    "url": "https://images-assets.nasa.gov/image/GSFC_20171208_Archive_e000842/GSFC_20171208_Archive_e000842~large.jpg",
+    "license": "Public domain (NASA)"
+  },
+  "light-1": {
+    "source": "NASA",
+    "id": "s04-41-1206",
+    "url": "https://images-assets.nasa.gov/image/s04-41-1206/s04-41-1206~large.jpg",
+    "license": "Public domain (NASA)"
+  },
+  "light-2": {
+    "source": "NASA",
+    "id": "sl3-121-2371",
+    "url": "https://images-assets.nasa.gov/image/sl3-121-2371/sl3-121-2371~large.jpg",
+    "license": "Public domain (NASA)"
+  },
+  "starry-2": {
+    "source": "NASA",
+    "id": "iss072e030147",
+    "url": "https://images-assets.nasa.gov/image/iss072e030147/iss072e030147~large.jpg",
+    "license": "Public domain (NASA)"
+  },
+  "starry-1": {
+    "source": "Wikimedia Commons",
+    "title": "008 Milky way aligned with the Matterhorn reflecting in Stellisee Photo by Giles Laurent.jpg",
+    "url": "https://commons.wikimedia.org/wiki/File:008_Milky_way_aligned_with_the_Matterhorn_reflecting_in_Stellisee_Photo_by_Giles_Laurent.jpg",
+    "license": "See Commons page"
+  },
+  "matterhorn-1": {
+    "source": "Wikimedia Commons",
+    "title": "Matterhorn sunset 2016 (Unsplash).jpg",
+    "url": "https://commons.wikimedia.org/wiki/File:Matterhorn_sunset_2016_%28Unsplash%29.jpg",
+    "license": "See Commons page"
+  },
+  "matterhorn-2": {
+    "source": "Wikimedia Commons",
+    "title": "Matterhorn, March 2019 (01).jpg",
+    "url": "https://commons.wikimedia.org/wiki/File:Matterhorn%2C_March_2019_%2801%29.jpg",
+    "license": "See Commons page"
+  },
+  "snowalps-1": {
+    "source": "Wikimedia Commons",
+    "title": "Snowy Japanese Alps (53618477853).jpg",
+    "url": "https://commons.wikimedia.org/wiki/File:Snowy_Japanese_Alps_%2853618477853%29.jpg",
+    "license": "See Commons page"
+  },
+  "snowalps-2": {
+    "source": "Wikimedia Commons",
+    "title": "Vue de Grand Ballon vers les Alps.jpg",
+    "url": "https://commons.wikimedia.org/wiki/File:Vue_de_Grand_Ballon_vers_les_Alps.jpg",
+    "license": "See Commons page"
+  },
+  "ocean-1": {
+    "source": "Wikimedia Commons",
+    "title": "Curious distortion of the Sun light over the Pacific Ocean (sunset 3-cc).jpg",
+    "url": "https://commons.wikimedia.org/wiki/File:Curious_distortion_of_the_Sun_light_over_the_Pacific_Ocean_%28sunset_3-cc%29.jpg",
+    "license": "See Commons page"
+  },
+  "ocean-2": {
+    "source": "Wikimedia Commons",
+    "title": "Leigh-on-Sea beach sunset (Unsplash).jpg",
+    "url": "https://commons.wikimedia.org/wiki/File:Leigh-on-Sea_beach_sunset_%28Unsplash%29.jpg",
+    "license": "See Commons page"
+  }
+}

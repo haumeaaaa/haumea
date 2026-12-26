@@ -2,9 +2,9 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:views="clr-namespace:Haumea.Views"
-        Title="Haumea" Icon="pack://application:,,,/Haumea;component/Assets/haumea.ico" Width="1280" Height="800" MinWidth="980" MinHeight="620"
+        Title="Haumea" Icon="pack://application:,,,/Haumea;component/Assets/haumea.ico" Width="1280" Height="820" MinWidth="1020" MinHeight="640"
         WindowStartupLocation="CenterScreen" WindowStyle="None" ResizeMode="CanResize"
-        Background="{StaticResource WindowBackdropBrush}" Foreground="{StaticResource TextPrimary}"
+        Background="{DynamicResource WindowBackdropBrush}" Foreground="{DynamicResource TextPrimary}"
         UseLayoutRounding="True" SnapsToDevicePixels="True"
         TextOptions.TextFormattingMode="Display">
 
@@ -13,61 +13,29 @@
     </WindowChrome.WindowChrome>
 
     <Window.Resources>
+
+
         <!-- Flat list rows (Belt, Dock) -->
         <Style x:Key="SpaceListItem" TargetType="ListBoxItem">
             <Setter Property="Margin" Value="0,0,0,6"/>
             <Setter Property="Padding" Value="0"/>
             <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
-            <Setter Property="Foreground" Value="{StaticResource TextPrimary}"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextPrimary}"/>
             <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="ListBoxItem">
-                        <Border x:Name="Bd" CornerRadius="10" Background="{StaticResource PanelBrush}" BorderBrush="{StaticResource PanelBorderSoft}" BorderThickness="1" Padding="13,10">
+                        <Border x:Name="Bd" CornerRadius="10" Background="{DynamicResource PanelBrush}" BorderBrush="{DynamicResource PanelBorderSoft}" BorderThickness="1" Padding="13,10">
                             <ContentPresenter/>
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="{StaticResource ControlHoverBrush}"/>
-                                <Setter TargetName="Bd" Property="BorderBrush" Value="{StaticResource ControlBorderBrush}"/>
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource ControlHoverBrush}"/>
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource ControlBorderBrush}"/>
                             </Trigger>
                             <Trigger Property="IsSelected" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="#FF172233"/>
-                                <Setter TargetName="Bd" Property="BorderBrush" Value="#FF33496A"/>
-                            </Trigger>
-                        </ControlTemplate.Triggers>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
-
-        <!-- Check box -->
-        <Style x:Key="SpaceCheckBox" TargetType="CheckBox">
-            <Setter Property="Foreground" Value="{StaticResource TextSecondary}"/>
-            <Setter Property="FontFamily" Value="{StaticResource BodyFont}"/>
-            <Setter Property="FontSize" Value="11.5"/>
-            <Setter Property="Cursor" Value="Hand"/>
-            <Setter Property="Focusable" Value="False"/>
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="CheckBox">
-                        <StackPanel Orientation="Horizontal" Background="Transparent">
-                            <Border x:Name="Box" Width="16" Height="16" CornerRadius="4" Background="{StaticResource ControlBrush}"
-                                    BorderBrush="{StaticResource ControlBorderBrush}" BorderThickness="1" VerticalAlignment="Center">
-                                <Path x:Name="Check" Data="M 3,8 L 7,12 L 13,4" Stroke="{StaticResource AccentCyan}"
-                                      StrokeThickness="2" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
-                                      Visibility="Collapsed"/>
-                            </Border>
-                            <ContentPresenter Margin="8,0,0,0" VerticalAlignment="Center" RecognizesAccessKey="True"/>
-                        </StackPanel>
-                        <ControlTemplate.Triggers>
-                            <Trigger Property="IsChecked" Value="True">
-                                <Setter TargetName="Check" Property="Visibility" Value="Visible"/>
-                                <Setter TargetName="Box" Property="BorderBrush" Value="{StaticResource AccentCyan}"/>
-                                <Setter TargetName="Box" Property="Background" Value="#267CC4FF"/>
-                            </Trigger>
-                            <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Box" Property="BorderBrush" Value="#FF46556E"/>
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource TabActiveBrush}"/>
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource AccentBorderBrush}"/>
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -86,16 +54,16 @@
                 </Grid.ColumnDefinitions>
                 <Ellipse Width="6" Height="6" Margin="0,0,7,0" VerticalAlignment="Center" Fill="{Binding TabDotBrush}"/>
                 <TextBlock x:Name="TabTitleText" Grid.Column="1" Text="{Binding DisplayTitle}" MaxWidth="152" TextTrimming="CharacterEllipsis"
-                           FontFamily="{StaticResource BodyFont}" FontSize="11.5" FontWeight="SemiBold" VerticalAlignment="Center"
+                           FontFamily="{DynamicResource BodyFont}" FontSize="11.5" FontWeight="SemiBold" VerticalAlignment="Center"
                            Background="Transparent" MouseLeftButtonDown="TabTitle_MouseDown"/>
                 <TextBox x:Name="TabRenameBox" Grid.Column="1" Visibility="Collapsed" Width="142" Height="22" Padding="4,0"
-                         FontFamily="{StaticResource BodyFont}" FontSize="11.5" VerticalAlignment="Center"
-                         Background="#FF10151F" Foreground="{StaticResource TextPrimary}" CaretBrush="{StaticResource TextPrimary}"
-                         BorderBrush="{StaticResource AccentCyan}" BorderThickness="1" MaxLength="64"
+                         FontFamily="{DynamicResource BodyFont}" FontSize="11.5" VerticalAlignment="Center"
+                         Background="{DynamicResource InputBrush}" Foreground="{DynamicResource TextPrimary}" CaretBrush="{DynamicResource TextPrimary}"
+                         BorderBrush="{DynamicResource AccentCyan}" BorderThickness="1" MaxLength="64"
                          Text="{Binding RenameDraft, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                          KeyDown="TabRenameBox_KeyDown" LostFocus="TabRenameBox_LostFocus" IsVisibleChanged="TabRenameBox_IsVisibleChanged"/>
                 <TextBlock Grid.Column="2" Text="{Binding RunShort}" Visibility="{Binding RunShortVisibility}"
-                           Foreground="{Binding RunShortBrush}" FontFamily="{StaticResource MonoFontFamily}"
+                           Foreground="{Binding RunShortBrush}" FontFamily="{DynamicResource MonoFontFamily}"
                            FontSize="8" FontWeight="Bold" VerticalAlignment="Center" Margin="6,1,0,0"/>
                 <Button Grid.Column="3" Style="{StaticResource TabCloseButton}" Content="&#xE8BB;"
                         PreviewMouseLeftButtonDown="TabClose_MouseDown" ToolTip="Close tab"/>
@@ -116,15 +84,15 @@
                     <ColumnDefinition Width="Auto"/>
                 </Grid.ColumnDefinitions>
                 <StackPanel VerticalAlignment="Center" Margin="0,0,12,0">
-                    <TextBlock Text="{Binding Name}" FontFamily="{StaticResource UiFont}" FontSize="12.5" FontWeight="SemiBold"
-                               Foreground="{StaticResource TextPrimary}" TextTrimming="CharacterEllipsis"/>
-                    <TextBlock Text="{Binding Meta}" FontFamily="{StaticResource MonoFontFamily}" FontSize="10"
-                               Foreground="{StaticResource TextMuted}" Margin="0,2,0,0" TextTrimming="CharacterEllipsis"/>
+                    <TextBlock Text="{Binding Name}" FontFamily="{DynamicResource UiFont}" FontSize="12.5" FontWeight="SemiBold"
+                               Foreground="{DynamicResource TextPrimary}" TextTrimming="CharacterEllipsis"/>
+                    <TextBlock Text="{Binding Meta}" FontFamily="{DynamicResource MonoFontFamily}" FontSize="10"
+                               Foreground="{DynamicResource TextMuted}" Margin="0,2,0,0" TextTrimming="CharacterEllipsis"/>
                 </StackPanel>
                 <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
                     <Button Style="{StaticResource FlatButton}" Content="Open" Click="ScriptOpen_Click" Height="24" Margin="0,0,2,0"/>
-                    <Button Style="{StaticResource FlatButton}" Content="Run" Click="ScriptRun_Click" Height="24" Foreground="{StaticResource AccentCyan}" Margin="0,0,2,0"/>
-                    <Button Style="{StaticResource FlatButton}" Content="Delete" Click="ScriptDelete_Click" Height="24" Foreground="{StaticResource DangerBrush}"/>
+                    <Button Style="{StaticResource FlatButton}" Content="Run" Click="ScriptRun_Click" Height="24" Foreground="{DynamicResource AccentCyan}" Margin="0,0,2,0"/>
+                    <Button Style="{StaticResource FlatButton}" Content="Delete" Click="ScriptDelete_Click" Height="24" Foreground="{DynamicResource DangerBrush}"/>
                 </StackPanel>
             </Grid>
         </DataTemplate>
@@ -148,24 +116,24 @@
                                 </RadialGradientBrush>
                             </Ellipse.Fill>
                         </Ellipse>
-                        <Ellipse Width="24" Height="8" Stroke="#997CC4FF" StrokeThickness="1" RenderTransformOrigin="0.5,0.5">
+                        <Ellipse Width="24" Height="8" Stroke="{DynamicResource AccentBorderBrush}" StrokeThickness="1" RenderTransformOrigin="0.5,0.5">
                             <Ellipse.RenderTransform>
                                 <RotateTransform Angle="-20"/>
                             </Ellipse.RenderTransform>
                         </Ellipse>
                     </Grid>
                     <StackPanel VerticalAlignment="Center">
-                        <TextBlock Text="{Binding Title}" FontFamily="{StaticResource UiFont}" FontSize="12.5" FontWeight="SemiBold"
-                                   Foreground="{StaticResource TextPrimary}" TextTrimming="CharacterEllipsis"/>
-                        <TextBlock Text="{Binding SubText}" FontFamily="{StaticResource MonoFontFamily}" FontSize="10"
-                                   Foreground="{StaticResource TextMuted}" Margin="0,2,0,0" TextTrimming="CharacterEllipsis"/>
+                        <TextBlock Text="{Binding Title}" FontFamily="{DynamicResource UiFont}" FontSize="12.5" FontWeight="SemiBold"
+                                   Foreground="{DynamicResource TextPrimary}" TextTrimming="CharacterEllipsis"/>
+                        <TextBlock Text="{Binding SubText}" FontFamily="{DynamicResource MonoFontFamily}" FontSize="10"
+                                   Foreground="{DynamicResource TextMuted}" Margin="0,2,0,0" TextTrimming="CharacterEllipsis"/>
                     </StackPanel>
                 </StackPanel>
                 <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,14,0">
-                    <TextBlock Text="{Binding ProbeText}" FontFamily="{StaticResource BodyFont}" FontSize="10" FontWeight="SemiBold"
+                    <TextBlock Text="{Binding ProbeText}" FontFamily="{DynamicResource BodyFont}" FontSize="10" FontWeight="SemiBold"
                                Foreground="{Binding StatusColor}" HorizontalAlignment="Right"/>
-                    <TextBlock Text="{Binding PidLabel}" FontFamily="{StaticResource MonoFontFamily}" FontSize="10"
-                               Foreground="{StaticResource TextMuted}" HorizontalAlignment="Right" Margin="0,2,0,0"/>
+                    <TextBlock Text="{Binding PidLabel}" FontFamily="{DynamicResource MonoFontFamily}" FontSize="10"
+                               Foreground="{DynamicResource TextMuted}" HorizontalAlignment="Right" Margin="0,2,0,0"/>
                 </StackPanel>
                 <Button Grid.Column="2" Style="{StaticResource AccentGhostButton}" Content="Attach" Click="DockItem_Click"
                         Height="26" Padding="12,0" VerticalAlignment="Center"/>
@@ -181,22 +149,22 @@
                     <ColumnDefinition Width="Auto"/>
                 </Grid.ColumnDefinitions>
                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,12,0">
-                    <Border Width="34" Height="34" CornerRadius="17" Background="#FF1B2740" BorderBrush="#FF33496A" BorderThickness="1"
+                    <Border Width="34" Height="34" CornerRadius="17" Background="{DynamicResource AccentSoftBrush}" BorderBrush="{DynamicResource AccentBorderBrush}" BorderThickness="1"
                             VerticalAlignment="Center" Margin="0,0,11,0">
-                        <TextBlock Text="{Binding Initial}" FontFamily="{StaticResource UiFont}" FontSize="13" FontWeight="SemiBold"
-                                   Foreground="{StaticResource AccentCyan}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        <TextBlock Text="{Binding Initial}" FontFamily="{DynamicResource UiFont}" FontSize="13" FontWeight="SemiBold"
+                                   Foreground="{DynamicResource AccentCyan}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                     </Border>
                     <StackPanel VerticalAlignment="Center">
                         <StackPanel Orientation="Horizontal">
-                            <TextBlock Text="{Binding DisplayName}" FontFamily="{StaticResource UiFont}" FontSize="12.5" FontWeight="SemiBold"
-                                       Foreground="{StaticResource TextPrimary}" TextTrimming="CharacterEllipsis" MaxWidth="220"/>
-                            <TextBlock Text="{Binding Handle}" FontFamily="{StaticResource MonoFontFamily}" FontSize="10"
-                                       Foreground="{StaticResource TextMuted}" Margin="7,0,0,0" VerticalAlignment="Center"/>
+                            <TextBlock Text="{Binding DisplayName}" FontFamily="{DynamicResource UiFont}" FontSize="12.5" FontWeight="SemiBold"
+                                       Foreground="{DynamicResource TextPrimary}" TextTrimming="CharacterEllipsis" MaxWidth="220"/>
+                            <TextBlock Text="{Binding Handle}" FontFamily="{DynamicResource MonoFontFamily}" FontSize="10"
+                                       Foreground="{DynamicResource TextMuted}" Margin="7,0,0,0" VerticalAlignment="Center"/>
                         </StackPanel>
-                        <TextBlock Text="{Binding StatusDetail}" FontFamily="{StaticResource MonoFontFamily}" FontSize="10"
-                                   Foreground="{StaticResource TextMuted}" Margin="0,3,0,0" TextTrimming="CharacterEllipsis"
+                        <TextBlock Text="{Binding StatusDetail}" FontFamily="{DynamicResource MonoFontFamily}" FontSize="10"
+                                   Foreground="{DynamicResource TextMuted}" Margin="0,3,0,0" TextTrimming="CharacterEllipsis"
                                    MaxWidth="360" HorizontalAlignment="Left" ToolTip="{Binding StatusDetail}"/>
-                        <TextBlock Text="{Binding LastResultText}" FontFamily="{StaticResource BodyFont}" FontSize="10"
+                        <TextBlock Text="{Binding LastResultText}" FontFamily="{DynamicResource BodyFont}" FontSize="10"
                                    Foreground="{Binding LastResultColor}" Margin="0,2,0,0" TextTrimming="CharacterEllipsis"
                                    MaxWidth="360" HorizontalAlignment="Left" Visibility="{Binding LastResultVisibility}" ToolTip="{Binding LastResultText}"/>
                     </StackPanel>
@@ -210,7 +178,7 @@
                 </StackPanel>
                 <StackPanel Grid.Column="2" VerticalAlignment="Center">
                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-                        <TextBlock Text="{Binding StatusText}" FontFamily="{StaticResource BodyFont}" FontSize="10" FontWeight="SemiBold"
+                        <TextBlock Text="{Binding StatusText}" FontFamily="{DynamicResource BodyFont}" FontSize="10" FontWeight="SemiBold"
                                    Foreground="{Binding StatusColor}" VerticalAlignment="Center" Margin="0,0,10,0"/>
                         <Button Style="{StaticResource AccentGhostButton}" Content="{Binding LaunchLabel}" Click="MultiLaunch_Click"
                                 Height="26" Padding="10,0" IsEnabled="{Binding CanLaunch}" ToolTip="Open Roblox with this account's saved session"/>
@@ -221,7 +189,7 @@
                         <Button Style="{StaticResource GhostButton}" Content="Close" Click="MultiClose_Click" Height="24" Padding="8,0" Margin="4,0,0,0"
                                 IsEnabled="{Binding CanClose}" ToolTip="Close this account's Roblox instance"/>
                         <Button Style="{StaticResource FlatButton}" Content="Remove" Click="MultiRemove_Click" Height="24" Margin="2,0,0,0"
-                                Foreground="{StaticResource DangerBrush}" IsEnabled="{Binding CanRemove}" ToolTip="Remove this account from Haumea"/>
+                                Foreground="{DynamicResource DangerBrush}" IsEnabled="{Binding CanRemove}" ToolTip="Remove this account from Haumea"/>
                     </StackPanel>
                 </StackPanel>
             </Grid>
@@ -229,7 +197,7 @@
 
         <!-- TELEMETRY entry row -->
         <DataTemplate x:Key="TelemetryTemplate">
-            <Border Background="{StaticResource PanelBrush}" BorderBrush="{StaticResource PanelBorderBrush}" BorderThickness="1"
+            <Border Background="{DynamicResource PanelBrush}" BorderBrush="{DynamicResource PanelBorderBrush}" BorderThickness="1"
                     CornerRadius="10" Padding="13,9" Margin="0,0,0,6">
                 <Grid>
                     <Grid.ColumnDefinitions>
@@ -237,33 +205,33 @@
                         <ColumnDefinition Width="*"/>
                         <ColumnDefinition Width="Auto"/>
                     </Grid.ColumnDefinitions>
-                    <TextBlock Text="{Binding Status}" FontFamily="{StaticResource MonoFontFamily}" FontSize="10" FontWeight="SemiBold"
+                    <TextBlock Text="{Binding Status}" FontFamily="{DynamicResource MonoFontFamily}" FontSize="10" FontWeight="SemiBold"
                                Foreground="{Binding StatusColor}" VerticalAlignment="Top" Margin="0,1,0,0" TextTrimming="CharacterEllipsis"/>
                     <StackPanel Grid.Column="1" Margin="0,0,12,0">
-                        <TextBlock Text="{Binding Message}" FontFamily="{StaticResource BodyFont}" FontSize="11.5"
-                                   Foreground="{StaticResource TextPrimary}" TextWrapping="Wrap"/>
-                        <TextBlock Text="{Binding Detail}" FontFamily="{StaticResource MonoFontFamily}" FontSize="10"
-                                   Foreground="{StaticResource TextMuted}" Margin="0,2,0,0" TextTrimming="CharacterEllipsis"/>
+                        <TextBlock Text="{Binding Message}" FontFamily="{DynamicResource BodyFont}" FontSize="11.5"
+                                   Foreground="{DynamicResource TextPrimary}" TextWrapping="Wrap"/>
+                        <TextBlock Text="{Binding Detail}" FontFamily="{DynamicResource MonoFontFamily}" FontSize="10"
+                                   Foreground="{DynamicResource TextMuted}" Margin="0,2,0,0" TextTrimming="CharacterEllipsis"/>
                     </StackPanel>
-                    <TextBlock Grid.Column="2" Text="{Binding Time}" FontFamily="{StaticResource MonoFontFamily}" FontSize="10"
-                               Foreground="{StaticResource TextMuted}" VerticalAlignment="Top"/>
+                    <TextBlock Grid.Column="2" Text="{Binding Time}" FontFamily="{DynamicResource MonoFontFamily}" FontSize="10"
+                               Foreground="{DynamicResource TextMuted}" VerticalAlignment="Top"/>
                 </Grid>
             </Border>
         </DataTemplate>
 
         <!-- SEARCH result card -->
         <DataTemplate x:Key="SearchResultTemplate">
-            <Border Background="{StaticResource PanelBrush}" BorderBrush="{StaticResource PanelBorderBrush}" BorderThickness="1"
+            <Border Background="{DynamicResource PanelBrush}" BorderBrush="{DynamicResource PanelBorderBrush}" BorderThickness="1"
                     CornerRadius="11" Padding="12" Margin="0,0,0,8">
                 <Grid>
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="104"/>
                         <ColumnDefinition Width="*"/>
                     </Grid.ColumnDefinitions>
-                    <Border Width="104" Height="64" CornerRadius="8" Background="{StaticResource ControlBrush}" ClipToBounds="True" VerticalAlignment="Top">
+                    <Border Width="104" Height="64" CornerRadius="8" Background="{DynamicResource ControlBrush}" ClipToBounds="True" VerticalAlignment="Top">
                         <Grid>
-                            <TextBlock Text="{Binding SourceShort}" FontFamily="{StaticResource UiFont}" FontSize="13" FontWeight="SemiBold"
-                                       Foreground="{StaticResource TextMuted}" HorizontalAlignment="Center" VerticalAlignment="Center"
+                            <TextBlock Text="{Binding SourceShort}" FontFamily="{DynamicResource UiFont}" FontSize="13" FontWeight="SemiBold"
+                                       Foreground="{DynamicResource TextMuted}" HorizontalAlignment="Center" VerticalAlignment="Center"
                                        Visibility="{Binding PlaceholderVisibility}"/>
                             <Image Source="{Binding Thumbnail}" Stretch="UniformToFill" Visibility="{Binding ThumbnailVisibility}"/>
                         </Grid>
@@ -274,25 +242,25 @@
                                 <ColumnDefinition Width="*"/>
                                 <ColumnDefinition Width="Auto"/>
                             </Grid.ColumnDefinitions>
-                            <TextBlock Text="{Binding Title}" FontFamily="{StaticResource UiFont}" FontSize="13" FontWeight="SemiBold"
-                                       Foreground="{StaticResource TextPrimary}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"
+                            <TextBlock Text="{Binding Title}" FontFamily="{DynamicResource UiFont}" FontSize="13" FontWeight="SemiBold"
+                                       Foreground="{DynamicResource TextPrimary}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"
                                        ToolTip="{Binding Title}"/>
                             <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Margin="10,0,0,0">
                                 <Border Background="{Binding ExactBackground}" CornerRadius="5" Padding="6,2" Margin="0,0,5,0"
                                         Visibility="{Binding ExactVisibility}">
-                                    <TextBlock Text="EXACT MATCH" FontFamily="{StaticResource UiFont}" FontSize="8.5" FontWeight="SemiBold"
+                                    <TextBlock Text="EXACT MATCH" FontFamily="{DynamicResource UiFont}" FontSize="8.5" FontWeight="SemiBold"
                                                Foreground="{Binding ExactBrush}"/>
                                 </Border>
                                 <Border Background="{Binding StatusBackground}" CornerRadius="5" Padding="6,2">
-                                    <TextBlock Text="{Binding StatusLabel}" FontFamily="{StaticResource UiFont}" FontSize="8.5" FontWeight="SemiBold"
+                                    <TextBlock Text="{Binding StatusLabel}" FontFamily="{DynamicResource UiFont}" FontSize="8.5" FontWeight="SemiBold"
                                                Foreground="{Binding StatusBrush}"/>
                                 </Border>
                             </StackPanel>
                         </Grid>
-                        <TextBlock Text="{Binding MetaLine}" FontFamily="{StaticResource BodyFont}" FontSize="10.5"
-                                   Foreground="{StaticResource TextMuted}" Margin="0,4,0,0" TextTrimming="CharacterEllipsis"/>
-                        <TextBlock Text="{Binding Description}" FontFamily="{StaticResource BodyFont}" FontSize="10.5"
-                                   Foreground="{StaticResource TextSecondary}" Margin="0,4,0,0" TextTrimming="CharacterEllipsis"
+                        <TextBlock Text="{Binding MetaLine}" FontFamily="{DynamicResource BodyFont}" FontSize="10.5"
+                                   Foreground="{DynamicResource TextMuted}" Margin="0,4,0,0" TextTrimming="CharacterEllipsis"/>
+                        <TextBlock Text="{Binding Description}" FontFamily="{DynamicResource BodyFont}" FontSize="10.5"
+                                   Foreground="{DynamicResource TextSecondary}" Margin="0,4,0,0" TextTrimming="CharacterEllipsis"
                                    Visibility="{Binding DescriptionVisibility}"/>
                         <Grid Margin="0,9,0,0">
                             <Grid.ColumnDefinitions>
@@ -303,11 +271,11 @@
                                 <ColumnDefinition Width="Auto"/>
                             </Grid.ColumnDefinitions>
                             <Border Background="{Binding SourceBackground}" CornerRadius="5" Padding="6,2" VerticalAlignment="Center">
-                                <TextBlock Text="{Binding BadgeText}" FontFamily="{StaticResource UiFont}" FontSize="8.5" FontWeight="SemiBold"
+                                <TextBlock Text="{Binding BadgeText}" FontFamily="{DynamicResource UiFont}" FontSize="8.5" FontWeight="SemiBold"
                                            Foreground="{Binding SourceBrush}"/>
                             </Border>
                             <Border Grid.Column="1" Background="{Binding TypeBackground}" CornerRadius="5" Padding="6,2" Margin="5,0,0,0" VerticalAlignment="Center">
-                                <TextBlock Text="{Binding ScriptType}" FontFamily="{StaticResource UiFont}" FontSize="8.5" FontWeight="SemiBold"
+                                <TextBlock Text="{Binding ScriptType}" FontFamily="{DynamicResource UiFont}" FontSize="8.5" FontWeight="SemiBold"
                                            Foreground="{Binding TypeBrush}"/>
                             </Border>
                             <Button Grid.Column="3" Style="{StaticResource AccentGhostButton}" Content="Load To Editor" Click="SearchLoad_Click"
@@ -319,29 +287,109 @@
                 </Grid>
             </Border>
         </DataTemplate>
+
+        <!-- Compact row for the Scripts sidebar -->
+        <Style x:Key="OrbitScriptItem" TargetType="ListBoxItem">
+            <Setter Property="Margin" Value="0,0,0,4"/>
+            <Setter Property="Padding" Value="0"/>
+            <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextPrimary}"/>
+            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ListBoxItem">
+                        <Border x:Name="Bd" CornerRadius="8" Background="Transparent" BorderBrush="Transparent" BorderThickness="1" Padding="9,7">
+                            <ContentPresenter/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource RailHoverBrush}"/>
+                            </Trigger>
+                            <Trigger Property="IsSelected" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource SelectionBrush}"/>
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource AccentBorderBrush}"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- Sidebar script row -->
+        <DataTemplate x:Key="OrbitScriptTemplate">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <StackPanel VerticalAlignment="Center" Margin="0,0,6,0">
+                    <TextBlock Text="{Binding Name}" FontFamily="{DynamicResource UiFont}" FontSize="11.5" FontWeight="SemiBold"
+                               Foreground="{DynamicResource TextPrimary}" TextTrimming="CharacterEllipsis"/>
+                    <TextBlock Text="{Binding Meta}" FontFamily="{DynamicResource MonoFontFamily}" FontSize="9"
+                               Foreground="{DynamicResource TextMuted}" Margin="0,2,0,0" TextTrimming="CharacterEllipsis"/>
+                </StackPanel>
+                <Button Grid.Column="1" Style="{StaticResource IconButton}" Width="24" Height="24" Content="&#xE768;"
+                        FontSize="9" Click="ScriptRun_Click" ToolTip="Run this script"/>
+                <Button x:Name="OrbitRowDeleteBtn" Grid.Column="2" Width="24" Height="24" Content="&#xE74D;" FontSize="10" Margin="2,0,0,0"
+                        Click="OrbitScriptDelete_Click" ToolTip="Delete this script">
+                    <Button.Style>
+                        <Style TargetType="Button" BasedOn="{StaticResource DangerIconButton}">
+                            <Setter Property="Visibility" Value="Hidden"/>
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding IsMouseOver, RelativeSource={RelativeSource AncestorType=ListBoxItem}}" Value="True">
+                                    <Setter Property="Visibility" Value="Visible"/>
+                                </DataTrigger>
+                                <DataTrigger Binding="{Binding IsSelected, RelativeSource={RelativeSource AncestorType=ListBoxItem}}" Value="True">
+                                    <Setter Property="Visibility" Value="Visible"/>
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </Button.Style>
+                </Button>
+            </Grid>
+        </DataTemplate>
+
+        <!-- Console line (OUTPUT / ERRORS) -->
+        <DataTemplate x:Key="ConsoleTemplate">
+            <Grid Margin="0,1">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="62"/>
+                    <ColumnDefinition Width="52"/>
+                    <ColumnDefinition Width="*"/>
+                </Grid.ColumnDefinitions>
+                <TextBlock Text="{Binding Time}" FontFamily="{DynamicResource MonoFontFamily}" FontSize="10.5"
+                           Foreground="{DynamicResource TextMuted}" VerticalAlignment="Top"/>
+                <TextBlock Grid.Column="1" Text="{Binding Level}" FontFamily="{DynamicResource MonoFontFamily}" FontSize="10.5"
+                           FontWeight="SemiBold" Foreground="{Binding LevelBrush}" VerticalAlignment="Top"/>
+                <TextBlock Grid.Column="2" Text="{Binding Message}" FontFamily="{DynamicResource MonoFontFamily}" FontSize="10.5"
+                           Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap"/>
+            </Grid>
+        </DataTemplate>
     </Window.Resources>
 
-    <Border x:Name="RootBorder" BorderBrush="{StaticResource PanelBorderBrush}" BorderThickness="1" Background="{StaticResource WindowBackdropBrush}">
+
+    <Border x:Name="RootBorder" BorderBrush="{DynamicResource PanelBorderBrush}" BorderThickness="1" Background="{DynamicResource WindowBackdropBrush}">
         <Grid>
             <Grid.RowDefinitions>
                 <RowDefinition Height="46"/>
                 <RowDefinition Height="*"/>
             </Grid.RowDefinitions>
 
-            <!-- Animated deep-space backdrop: parallax stars + drifting planets -->
+            <!-- Animated real-photo backdrop driven by the selected theme -->
             <views:SpaceBackdrop x:Name="Backdrop" Grid.RowSpan="2"/>
 
-            <!-- Title bar -->
-            <Border x:Name="TitleBar" Grid.Row="0" Background="{StaticResource TitleBarBrush}" BorderBrush="{StaticResource PanelBorderSoft}" BorderThickness="0,0,0,1"
+            <!-- Top bar -->
+            <Border x:Name="TitleBar" Grid.Row="0" Background="{DynamicResource TitleBarBrush}" BorderBrush="{DynamicResource PanelBorderSoft}" BorderThickness="0,0,0,1"
                     MouseLeftButtonDown="TitleBar_MouseLeftButtonDown">
                 <Grid>
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*"/>
                         <ColumnDefinition Width="Auto"/>
                     </Grid.ColumnDefinitions>
-                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="18,0,0,0">
-                        <Grid Width="26" Height="26" VerticalAlignment="Center">
-                            <Ellipse Width="26" Height="26" Opacity="0.35">
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="14,0,0,0">
+                        <Grid Width="24" Height="24" VerticalAlignment="Center">
+                            <Ellipse Width="24" Height="24" Opacity="0.35">
                                 <Ellipse.Fill>
                                     <RadialGradientBrush>
                                         <GradientStop Color="#807CC4FF" Offset="0"/>
@@ -358,36 +406,47 @@
                                     </RadialGradientBrush>
                                 </Ellipse.Fill>
                             </Ellipse>
-                            <Ellipse Width="25" Height="9" Stroke="#CC93A2FF" StrokeThickness="1.2" HorizontalAlignment="Center" VerticalAlignment="Center" RenderTransformOrigin="0.5,0.5">
+                            <Ellipse Width="23" Height="8" Stroke="{DynamicResource AccentBorderBrush}" StrokeThickness="1.2" HorizontalAlignment="Center" VerticalAlignment="Center" RenderTransformOrigin="0.5,0.5">
                                 <Ellipse.RenderTransform>
                                     <RotateTransform Angle="-20"/>
                                 </Ellipse.RenderTransform>
                             </Ellipse>
                         </Grid>
-                        <TextBlock Text="HAUMEA" FontFamily="{StaticResource UiFont}" FontSize="14" FontWeight="SemiBold"
-                                   Foreground="{StaticResource TextPrimary}" Margin="9,0,0,0" VerticalAlignment="Center"/>
-                        <Border x:Name="SuiteBadge" Background="#1F7CC4FF" BorderBrush="#407CC4FF" BorderThickness="1" CornerRadius="5" Padding="6,1.5,6,1.5"
-                                Margin="9,1,0,0" VerticalAlignment="Center">
-                            <TextBlock Text="KUIPER SUITE" FontFamily="{StaticResource UiFont}" FontSize="8.5" FontWeight="SemiBold"
-                                       Foreground="{StaticResource AccentCyan}"/>
+                        <TextBlock Text="Haumea" FontFamily="{DynamicResource UiFont}" FontSize="14" FontWeight="SemiBold"
+                                   Foreground="{DynamicResource TextPrimary}" Margin="8,0,0,0" VerticalAlignment="Center"/>
+                        <Border x:Name="SuiteBadge" Background="{DynamicResource AccentSoftBrush}" BorderBrush="{DynamicResource AccentBorderBrush}" BorderThickness="1" CornerRadius="5" Padding="6,1.5,6,1.5"
+                                Margin="8,1,0,0" VerticalAlignment="Center">
+                            <TextBlock Text="KUIPER SUITE" FontFamily="{DynamicResource UiFont}" FontSize="8.5" FontWeight="SemiBold"
+                                       Foreground="{DynamicResource AccentCyan}"/>
                         </Border>
-                        <Border x:Name="AutoChip" Background="{StaticResource ControlBrush}" BorderBrush="{StaticResource ControlBorderBrush}" BorderThickness="1"
-                                CornerRadius="6" Padding="8,2.5,9,2.5" Margin="10,1,0,0" VerticalAlignment="Center" Visibility="Collapsed"
+                        <Border x:Name="AutoChip" Background="{DynamicResource ControlBrush}" BorderBrush="{DynamicResource ControlBorderBrush}" BorderThickness="1"
+                                CornerRadius="6" Padding="8,2.5,9,2.5" Margin="8,1,0,0" VerticalAlignment="Center" Visibility="Collapsed"
                                 Cursor="Hand" MouseLeftButtonDown="AutoChip_MouseDown" ToolTip="Auto-Execute status — click to open settings">
                             <StackPanel Orientation="Horizontal">
-                                <Ellipse x:Name="AutoChipDot" Width="6" Height="6" Fill="{StaticResource AccentCyan}" VerticalAlignment="Center"/>
-                                <TextBlock x:Name="AutoChipText" Text="AUTO" Margin="6,0,0,0" FontFamily="{StaticResource MonoFontFamily}" FontSize="9.5"
-                                           FontWeight="SemiBold" Foreground="{StaticResource TextSecondary}" VerticalAlignment="Center"/>
+                                <Ellipse x:Name="AutoChipDot" Width="6" Height="6" Fill="{DynamicResource AccentCyan}" VerticalAlignment="Center"/>
+                                <TextBlock x:Name="AutoChipText" Text="AUTO" Margin="6,0,0,0" FontFamily="{DynamicResource MonoFontFamily}" FontSize="9.5"
+                                           FontWeight="SemiBold" Foreground="{DynamicResource TextSecondary}" VerticalAlignment="Center"/>
                             </StackPanel>
                         </Border>
                     </StackPanel>
-                    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,6,0">
-                        <Ellipse x:Name="StatusDot" Width="7" Height="7" Fill="{StaticResource SuccessBrush}" VerticalAlignment="Center"/>
-                        <TextBlock x:Name="StatusText" Text="READY" Margin="6,0,0,0" FontFamily="{StaticResource UiFont}" FontSize="10"
-                                   FontWeight="SemiBold" Foreground="{StaticResource TextSecondary}" VerticalAlignment="Center"/>
-                        <Border x:Name="PidDivider" Width="1" Height="14" Background="{StaticResource PanelBorderBrush}" Margin="12,0,12,0" VerticalAlignment="Center"/>
-                        <TextBlock x:Name="PidChipText" Text="PID — · pool —" Margin="0,0,12,0" FontFamily="{StaticResource MonoFontFamily}" FontSize="10"
-                                   Foreground="{StaticResource TextMuted}" VerticalAlignment="Center"/>
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,8,0">
+                        <Border Background="{DynamicResource ControlBrush}" BorderBrush="{DynamicResource ControlBorderBrush}" BorderThickness="1" CornerRadius="8" Padding="9,5" VerticalAlignment="Center" ToolTip="Engine attach status">
+                            <StackPanel Orientation="Horizontal">
+                                <Ellipse x:Name="StatusDot" Width="7" Height="7" Fill="{DynamicResource SuccessBrush}" VerticalAlignment="Center"/>
+                                <TextBlock x:Name="StatusText" Text="READY" Margin="6,0,0,0" FontFamily="{DynamicResource UiFont}" FontSize="10"
+                                           FontWeight="SemiBold" Foreground="{DynamicResource TextSecondary}" VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </Border>
+                        <Border x:Name="PidDivider" Width="1" Height="14" Background="{DynamicResource PanelBorderBrush}" Margin="10,0,10,0" VerticalAlignment="Center"/>
+                        <TextBlock x:Name="PidChipText" Text="PID — · pool —" Margin="0,0,10,0" FontFamily="{DynamicResource MonoFontFamily}" FontSize="10"
+                                   Foreground="{DynamicResource TextMuted}" VerticalAlignment="Center"/>
+                        <Button x:Name="RunBtn" Style="{StaticResource PrimaryButton}" Click="RunBtn_Click"
+                                Height="30" MinWidth="104" Margin="0,0,6,0" ToolTip="Compile, sign and inject the active tab (F5 / Ctrl+Enter)">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="&#xE768;" FontFamily="{StaticResource GlyphFont}" FontSize="9" VerticalAlignment="Center"/>
+                                <TextBlock x:Name="RunBtnLabel" Text="Execute" Margin="7,0,0,0" VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </Button>
                         <Button x:Name="MinBtn" Style="{StaticResource WindowBtn}" Content="&#xE921;" Click="MinBtn_Click" ToolTip="Minimize"/>
                         <Button x:Name="MaxBtn" Style="{StaticResource WindowBtn}" Content="&#xE922;" Click="MaxBtn_Click" ToolTip="Maximize"/>
                         <Button x:Name="CloseBtn" Style="{StaticResource WindowCloseBtn}" Content="&#xE8BB;" Click="CloseBtn_Click" ToolTip="Close"/>
@@ -395,118 +454,107 @@
                 </Grid>
             </Border>
 
-            <!-- Body: labeled sidebar + views -->
+            <!-- Body: icon rail + views -->
             <Grid Grid.Row="1">
                 <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="192"/>
+                    <ColumnDefinition Width="52"/>
                     <ColumnDefinition Width="*"/>
                 </Grid.ColumnDefinitions>
 
-                <Border Grid.Column="0" Background="{StaticResource RailGlassBrush}" BorderBrush="{StaticResource PanelBorderSoft}" BorderThickness="0,0,1,0">
+                <!-- Icon rail -->
+                <Border Grid.Column="0" Background="{DynamicResource RailGlassBrush}" BorderBrush="{DynamicResource PanelBorderSoft}" BorderThickness="0,0,1,0">
                     <Grid>
                         <Grid.RowDefinitions>
                             <RowDefinition Height="*"/>
                             <RowDefinition Height="Auto"/>
                         </Grid.RowDefinitions>
-                        <StackPanel Grid.Row="0" VerticalAlignment="Top" Margin="0,14,0,0">
-                            <TextBlock Text="WORKSPACE" Style="{StaticResource SectionLabel}" Margin="22,0,0,8"/>
-                            <RadioButton x:Name="NavOrbit" Style="{StaticResource NavRadio}" GroupName="Nav" Tag="&#xE70F;" Content="Orbit"
+                        <StackPanel Grid.Row="0" VerticalAlignment="Top" Margin="0,8,0,0">
+                            <RadioButton x:Name="NavOrbit" Style="{StaticResource RailIconRadio}" GroupName="Nav" Tag="&#xE70F;"
                                          IsChecked="True" Checked="Nav_Checked" ToolTip="Orbit — multi-tab Luau workspace"/>
-                            <RadioButton x:Name="NavSearch" Style="{StaticResource NavRadio}" GroupName="Nav" Tag="&#xE721;" Content="Search"
+                            <RadioButton x:Name="NavSearch" Style="{StaticResource RailIconRadio}" GroupName="Nav" Tag="&#xE721;"
                                          Checked="Nav_Checked" ToolTip="Search — find scripts by exact name across ScriptBlox and RobloxScripts"/>
-                            <RadioButton x:Name="NavBelt" Style="{StaticResource NavRadio}" GroupName="Nav" Tag="&#xE8B7;" Content="Belt"
-                                         Checked="Nav_Checked" ToolTip="Belt - saved scripts"/>
-                            <RadioButton x:Name="NavAuto" Style="{StaticResource NavRadio}" GroupName="Nav" Tag="&#xE916;" Content="Auto-Execute"
-                                         Checked="Nav_Checked" ToolTip="Auto-Execute - scheduled launching with live status"/>
-                            <Border Height="1" Background="{StaticResource PanelBorderSoft}" Margin="18,12,18,12"/>
-                            <TextBlock Text="SYSTEM" Style="{StaticResource SectionLabel}" Margin="22,0,0,8"/>
-                            <RadioButton x:Name="NavMulti" Style="{StaticResource NavRadio}" GroupName="Nav" Tag="&#xE716;" Content="Multi-Accounts"
+                            <RadioButton x:Name="NavBelt" Style="{StaticResource RailIconRadio}" GroupName="Nav" Tag="&#xE8B7;"
+                                         Checked="Nav_Checked" ToolTip="Belt — saved scripts"/>
+                            <RadioButton x:Name="NavAuto" Style="{StaticResource RailIconRadio}" GroupName="Nav" Tag="&#xE916;"
+                                         Checked="Nav_Checked" ToolTip="Auto-Execute — scheduled launching with live status"/>
+                            <RadioButton x:Name="NavMulti" Style="{StaticResource RailIconRadio}" GroupName="Nav" Tag="&#xE716;"
                                          Checked="Nav_Checked" ToolTip="Multi-Accounts — separate Roblox sessions and scripts per account"/>
-                            <RadioButton x:Name="NavDock" Style="{StaticResource NavRadio}" GroupName="Nav" Tag="&#xE7F4;" Content="Dock"
+                            <RadioButton x:Name="NavDock" Style="{StaticResource RailIconRadio}" GroupName="Nav" Tag="&#xE7F4;"
                                          Checked="Nav_Checked" ToolTip="Dock — Roblox instances"/>
-                            <RadioButton x:Name="NavTelemetry" Style="{StaticResource NavRadio}" GroupName="Nav" Tag="&#xE9D9;" Content="Telemetry"
+                            <RadioButton x:Name="NavTelemetry" Style="{StaticResource RailIconRadio}" GroupName="Nav" Tag="&#xE9D9;"
                                          Checked="Nav_Checked" ToolTip="Telemetry — launch history"/>
-                            <RadioButton x:Name="NavConfig" Style="{StaticResource NavRadio}" GroupName="Nav" Tag="&#xE713;" Content="Config"
-                                         Checked="Nav_Checked" ToolTip="Config — engine paths and license"/>
                         </StackPanel>
-                        <Border Grid.Row="1" Margin="14,0,14,14" Padding="10,8" CornerRadius="9" Background="{StaticResource PanelBrushSoft}" BorderBrush="{StaticResource PanelBorderSoft}" BorderThickness="1">
-                            <StackPanel Orientation="Horizontal">
-                                <Grid Width="22" Height="22" VerticalAlignment="Center">
-                                    <Ellipse Width="9" Height="9" HorizontalAlignment="Center" VerticalAlignment="Center">
-                                        <Ellipse.Fill>
-                                            <RadialGradientBrush GradientOrigin="0.3,0.3">
-                                                <GradientStop Color="#E6F0FF" Offset="0"/>
-                                                <GradientStop Color="#7C9CFF" Offset="0.6"/>
-                                                <GradientStop Color="#232E66" Offset="1"/>
-                                            </RadialGradientBrush>
-                                        </Ellipse.Fill>
-                                    </Ellipse>
-                                    <Ellipse Width="22" Height="8" Stroke="#807CC4FF" StrokeThickness="1" RenderTransformOrigin="0.5,0.5">
-                                        <Ellipse.RenderTransform>
-                                            <RotateTransform Angle="-25"/>
-                                        </Ellipse.RenderTransform>
-                                    </Ellipse>
-                                </Grid>
-                                <StackPanel Margin="8,0,0,0" VerticalAlignment="Center">
-                                    <TextBlock Text="KUIPER SUITE" FontFamily="{StaticResource UiFont}" FontSize="8.5" FontWeight="SemiBold" Foreground="{StaticResource TextSecondary}"/>
-                                    <TextBlock Text="Haumea v1.0" FontFamily="{StaticResource MonoFontFamily}" FontSize="9" Foreground="{StaticResource TextMuted}" Margin="0,1,0,0"/>
-                                </StackPanel>
-                            </StackPanel>
-                        </Border>
+                        <RadioButton Grid.Row="1" x:Name="NavConfig" Style="{StaticResource RailIconRadio}" GroupName="Nav" Tag="&#xE713;"
+                                     Checked="Nav_Checked" HorizontalAlignment="Center" Margin="0,0,0,8" ToolTip="Config — themes and options"/>
                     </Grid>
                 </Border>
 
-                <Grid Grid.Column="1" Margin="24,20,24,22">
+                <Grid Grid.Column="1">
 
                     <!-- ============ ORBIT ============ -->
                     <Grid x:Name="OrbitView" Visibility="Visible">
-                        <Grid.RowDefinitions>
-                            <RowDefinition Height="Auto"/>
-                            <RowDefinition Height="*"/>
-                        </Grid.RowDefinitions>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="216"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
 
-                        <Grid Grid.Row="0" Margin="0,0,0,14">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*"/>
-                                <ColumnDefinition Width="Auto"/>
-                            </Grid.ColumnDefinitions>
-                            <StackPanel VerticalAlignment="Center">
-                                <TextBlock Text="ORBIT" Style="{StaticResource ViewTitle}"/>
-                                <TextBlock Text="Multi-tab Luau workspace · each tab keeps its own session" Style="{StaticResource ViewSubtitle}" Margin="0,2,0,0"/>
-                            </StackPanel>
-                            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
-                                <Border Background="{StaticResource ControlBrush}" BorderBrush="{StaticResource ControlBorderBrush}" BorderThickness="1" CornerRadius="6" Padding="8,3">
-                                    <TextBlock x:Name="TimeoutChip" Text="8.0s" FontFamily="{StaticResource MonoFontFamily}" FontSize="10"
-                                               Foreground="{StaticResource TextSecondary}" VerticalAlignment="Center" ToolTip="Script timeout"/>
-                                </Border>
-                                <TextBlock Text="·" Foreground="{StaticResource TextMuted}" Margin="9,0,9,0" VerticalAlignment="Center"/>
-                                <TextBlock x:Name="HeaderTargetText" Text="—" FontFamily="{StaticResource MonoFontFamily}" FontSize="10.5"
-                                           Foreground="{StaticResource TextSecondary}" VerticalAlignment="Center" ToolTip="Active target"/>
-                            </StackPanel>
-                        </Grid>
+                        <!-- Scripts sidebar -->
+                        <Border Grid.Column="0" Background="{DynamicResource SidebarBrush}" BorderBrush="{DynamicResource PanelBorderSoft}" BorderThickness="0,0,1,0">
+                            <Grid>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto"/>
+                                    <RowDefinition Height="Auto"/>
+                                    <RowDefinition Height="*"/>
+                                </Grid.RowDefinitions>
+                                <Grid Margin="14,12,10,4">
+                                    <TextBlock x:Name="OrbitScriptsTitle" Text="Scripts" FontFamily="{DynamicResource UiFont}" FontSize="13" FontWeight="SemiBold"
+                                               Foreground="{DynamicResource TextPrimary}" VerticalAlignment="Center"/>
+                                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                                        <Button x:Name="OrbitScriptsRefreshBtn" Style="{StaticResource IconButton}" Width="26" Height="26" Content="&#xE72C;"
+                                                Click="OrbitScriptsRefreshBtn_Click" ToolTip="Refresh scripts"/>
+                                        <Button x:Name="OrbitScriptsNewBtn" Style="{StaticResource IconButton}" Width="26" Height="26" Content="&#xE710;"
+                                                Click="OrbitScriptsNewBtn_Click" ToolTip="New script"/>
+                                        <Button x:Name="OrbitScriptsBulkDeleteBtn" Style="{StaticResource IconButton}" Width="26" Height="26" Content="&#xE74D;"
+                                                Margin="2,0,0,0" Click="OrbitScriptsBulkDeleteBtn_Click" ToolTip="Select scripts to delete"/>
+                                    </StackPanel>
+                                </Grid>
+                                <Grid Grid.Row="1" Margin="12,4,12,8">
+                                    <TextBox x:Name="OrbitScriptsBox" Style="{StaticResource SpaceTextBox}" Height="30" Padding="9,0" FontSize="11.5"
+                                             VerticalContentAlignment="Center" TextChanged="OrbitScriptsBox_TextChanged"/>
+                                    <TextBlock x:Name="OrbitScriptsPlaceholder" Text="Search..." FontFamily="{DynamicResource BodyFont}" FontSize="11.5"
+                                               Foreground="{DynamicResource TextMuted}" Margin="11,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False"/>
+                                </Grid>
+                                <Grid Grid.Row="2">
+                                    <ListBox x:Name="OrbitScriptsList" Background="Transparent" BorderThickness="0" Padding="8,0,8,8"
+                                             ItemContainerStyle="{StaticResource OrbitScriptItem}" ItemTemplate="{StaticResource OrbitScriptTemplate}"
+                                             ScrollViewer.HorizontalScrollBarVisibility="Disabled" FocusVisualStyle="{x:Null}"
+                                             SelectionChanged="OrbitScriptsList_SelectionChanged"/>
+                                    <TextBlock x:Name="OrbitScriptsEmpty" Text="no scripts" FontFamily="{DynamicResource BodyFont}" FontSize="11"
+                                               Foreground="{DynamicResource TextMuted}" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Collapsed"/>
+                                </Grid>
+                            </Grid>
+                        </Border>
 
-                        <Grid Grid.Row="1">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*"/>
-                                <ColumnDefinition Width="272"/>
-                            </Grid.ColumnDefinitions>
+                        <!-- Editor column -->
+                        <Grid Grid.Column="1">
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="*"/>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/>
+                            </Grid.RowDefinitions>
 
-                            <!-- Editor with multi-script tab strip -->
-                            <Border Grid.Column="0" CornerRadius="12" Background="{StaticResource GlassPanelBrush}"
-                                    BorderBrush="{StaticResource PanelBorderBrush}" BorderThickness="1" Margin="0,0,14,0" ClipToBounds="True">
-                                <Border.Effect>
-                                    <DropShadowEffect BlurRadius="24" ShadowDepth="0" Color="#FF01030A" Opacity="0.4"/>
-                                </Border.Effect>
+                            <!-- Editor card -->
+                            <Border Grid.Row="0" CornerRadius="12" Background="{DynamicResource GlassPanelBrush}"
+                                    BorderBrush="{DynamicResource PanelBorderBrush}" BorderThickness="1" Margin="12,12,12,0" ClipToBounds="True">
                                 <Grid>
                                     <Grid.RowDefinitions>
                                         <RowDefinition Height="Auto"/>
                                         <RowDefinition Height="*"/>
                                         <RowDefinition Height="Auto"/>
-                                        <RowDefinition Height="Auto"/>
                                     </Grid.RowDefinitions>
 
                                     <!-- Tab strip -->
-                                    <Border Grid.Row="0" Background="{StaticResource PanelBrushSoft}" BorderBrush="{StaticResource PanelBorderSoft}" BorderThickness="0,0,0,1" Padding="8,7,8,0">
+                                    <Border Grid.Row="0" Background="{DynamicResource TabStripBrush}" BorderBrush="{DynamicResource PanelBorderSoft}" BorderThickness="0,0,0,1" Padding="8,6,8,0">
                                         <Grid>
                                             <Grid.ColumnDefinitions>
                                                 <ColumnDefinition Width="Auto"/>
@@ -540,7 +588,7 @@
                                     </Border>
 
                                     <!-- Luau editor surface -->
-                                    <Grid x:Name="EditorHost" Grid.Row="1" ClipToBounds="True" Background="#FF0E1118">
+                                    <Grid x:Name="EditorHost" Grid.Row="1" ClipToBounds="True" Background="{DynamicResource EditorBgBrush}">
                                         <Grid.RenderTransform>
                                             <TranslateTransform x:Name="EditorShift" Y="0"/>
                                         </Grid.RenderTransform>
@@ -548,124 +596,105 @@
                                     </Grid>
 
                                     <!-- Bottom action bar -->
-                                    <Border Grid.Row="2" Background="{StaticResource PanelBrushSoft}" BorderBrush="{StaticResource PanelBorderSoft}" BorderThickness="0,1,0,0" Padding="10,8">
-                                        <Grid>
-                                            <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="Auto"/>
-                                                <ColumnDefinition Width="*"/>
-                                                <ColumnDefinition Width="Auto"/>
-                                            </Grid.ColumnDefinitions>
-                                            <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
-                                                <Button x:Name="RunBtn" Style="{StaticResource PrimaryButton}" Click="RunBtn_Click"
-                                                        Height="30" MinWidth="100" ToolTip="Compile, sign and inject the active tab (F5 / Ctrl+Enter)">
-                                                    <StackPanel Orientation="Horizontal">
-                                                        <TextBlock Text="&#xE768;" FontFamily="{StaticResource GlyphFont}" FontSize="9" VerticalAlignment="Center"/>
-                                                        <TextBlock x:Name="RunBtnLabel" Text="Execute" Margin="7,0,0,0" VerticalAlignment="Center"/>
-                                                    </StackPanel>
-                                                </Button>
-                                                <Button x:Name="InjectBtn" Style="{StaticResource GhostButton}" Click="InjectBtn_Click"
-                                                        Height="30" MinWidth="104" Margin="6,0,0,0"
-                                                        ToolTip="Inject Haumea into the docked Roblox process to unlock Execute">
-                                                    <StackPanel Orientation="Horizontal">
-                                                        <Ellipse x:Name="InjectBtnDot" Width="6" Height="6" Fill="{StaticResource TextMuted}" VerticalAlignment="Center"/>
-                                                        <TextBlock x:Name="InjectBtnLabel" Text="Inject" Margin="7,0,0,0" VerticalAlignment="Center"/>
-                                                    </StackPanel>
-                                                </Button>
-                                                <Button x:Name="ClearBtn" Style="{StaticResource FlatButton}" Content="Clear" Click="ClearBtn_Click"
-                                                        Height="28" Margin="6,0,0,0" ToolTip="Clear the active tab"/>
-                                                <Button x:Name="OpenBtn" Style="{StaticResource FlatButton}" Content="Open" Click="OpenBtn_Click"
-                                                        Height="28" Margin="1,0,0,0" ToolTip="Open a .luau file in a new tab"/>
-                                                <Button x:Name="SaveBtn" Style="{StaticResource FlatButton}" Content="Save" Click="SaveBtn_Click"
-                                                        Height="28" Margin="1,0,0,0" ToolTip="Save the active tab into the Kuiper belt (Ctrl+S)"/>
-                                            </StackPanel>
-                                            <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
-                                                <TextBlock Text="FILE" Style="{StaticResource SectionLabel}" VerticalAlignment="Center" Margin="0,0,6,0"/>
-                                                <TextBox x:Name="FileNameBox" Style="{StaticResource SpaceTextBox}" Width="188" Height="28" Padding="8,4"
-                                                         FontSize="10.5" VerticalAlignment="Center" ToolTip="File name in the Kuiper belt"
-                                                         Text="{Binding FileName, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
-                                                <Border x:Name="SaveStatusText" Margin="10,0,0,0" CornerRadius="6" Padding="7,3" VerticalAlignment="Center"
-                                                        Background="{Binding SaveStatusBackground}" BorderBrush="{Binding SaveStatusBorder}" BorderThickness="1">
-                                                    <TextBlock Text="{Binding SaveStatusText}" FontFamily="{StaticResource UiFont}"
-                                                               FontSize="9" FontWeight="SemiBold" Foreground="{Binding SaveStatusBrush}"/>
-                                                </Border>
-                                            </StackPanel>
-                                        </Grid>
-                                    </Border>
-
-                                    <!-- Status footer -->
-                                    <Border Grid.Row="3" Background="{StaticResource PanelBrushSoft}" Padding="12,5">
-                                        <Grid>
-                                            <TextBlock x:Name="EditorMeta" Text="Ln 1, Col 1 · 1 line · 0 chars" FontFamily="{StaticResource MonoFontFamily}"
-                                                       FontSize="10" Foreground="{StaticResource TextMuted}" VerticalAlignment="Center"/>
-                                            <TextBlock x:Name="EditorFooterStatus" Text="{Binding RunFooter}" HorizontalAlignment="Right" FontFamily="{StaticResource BodyFont}"
-                                                       FontSize="10" Foreground="{StaticResource TextMuted}" VerticalAlignment="Center" Margin="12,0,0,0"
-                                                       TextTrimming="CharacterEllipsis"/>
-                                        </Grid>
+                                    <Border Grid.Row="2" Background="{DynamicResource PanelBrushSoft}" BorderBrush="{DynamicResource PanelBorderSoft}" BorderThickness="0,1,0,0" Padding="10,7">
+                                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                            <Button x:Name="InjectBtn" Style="{StaticResource GhostButton}" Click="InjectBtn_Click"
+                                                    Height="30" MinWidth="104"
+                                                    ToolTip="Inject Haumea into the docked Roblox process to unlock Execute">
+                                                <StackPanel Orientation="Horizontal">
+                                                    <Ellipse x:Name="InjectBtnDot" Width="6" Height="6" Fill="{DynamicResource TextMuted}" VerticalAlignment="Center"/>
+                                                    <TextBlock x:Name="InjectBtnLabel" Text="Inject" Margin="7,0,0,0" VerticalAlignment="Center"/>
+                                                </StackPanel>
+                                            </Button>
+                                            <Button x:Name="ClearBtn" Style="{StaticResource FlatButton}" Content="Clear" Click="ClearBtn_Click"
+                                                    Height="28" Margin="6,0,0,0" ToolTip="Clear the active tab"/>
+                                            <Button x:Name="OpenBtn" Style="{StaticResource FlatButton}" Content="Open" Click="OpenBtn_Click"
+                                                    Height="28" Margin="1,0,0,0" ToolTip="Open a .luau file in a new tab"/>
+                                            <Button x:Name="SaveBtn" Style="{StaticResource FlatButton}" Content="Save" Click="SaveBtn_Click"
+                                                    Height="28" Margin="1,0,0,0" ToolTip="Save the active tab into the Kuiper belt (Ctrl+S)"/>
+                                        </StackPanel>
                                     </Border>
                                 </Grid>
                             </Border>
 
-                            <!-- Side panel: auto inject + last loaded script -->
-                            <ScrollViewer Grid.Column="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-                                <StackPanel>
-                                    <Border Style="{StaticResource Card}" Padding="13,12" Margin="0,0,0,10">
-                                        <StackPanel>
-                                            <TextBlock Text="INJECTION" Style="{StaticResource SectionLabel}"/>
-                                            <CheckBox x:Name="AutoInjectToggle" Style="{StaticResource ToggleSwitch}" Content="Auto Inject"
-                                                      Checked="AutoInjectToggle_Changed" Unchecked="AutoInjectToggle_Changed" Margin="0,9,0,0"
-                                                      ToolTip="Inject Haumea automatically whenever Roblox opens or a new target is docked"/>
-                                            <TextBlock x:Name="AutoInjectHint" Text="Injects automatically when Roblox opens or docks. No script is run."
-                                                       FontFamily="{StaticResource BodyFont}" FontSize="10" Foreground="{StaticResource TextMuted}"
-                                                       Margin="0,7,0,0" TextWrapping="Wrap"/>
+                            <!-- OUTPUT / ERRORS console -->
+                            <Border Grid.Row="1" CornerRadius="12" Background="{DynamicResource GlassPanelBrush}"
+                                    BorderBrush="{DynamicResource PanelBorderBrush}" BorderThickness="1" Margin="12,10,12,0" Height="150">
+                                <Grid>
+                                    <Grid.RowDefinitions>
+                                        <RowDefinition Height="Auto"/>
+                                        <RowDefinition Height="*"/>
+                                    </Grid.RowDefinitions>
+                                    <Grid Margin="12,6,8,2">
+                                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                            <RadioButton x:Name="ConsoleOutputTab" Style="{StaticResource OutputTab}" GroupName="ConsoleTab" Content="OUTPUT"
+                                                         IsChecked="True" Checked="ConsoleTab_Checked"/>
+                                            <RadioButton x:Name="ConsoleErrorsTab" Style="{StaticResource OutputTab}" GroupName="ConsoleTab" Content="ERRORS"
+                                                         Checked="ConsoleTab_Checked"/>
                                         </StackPanel>
-                                    </Border>
-                                    <Border Style="{StaticResource Card}" Padding="13,12">
-                                        <StackPanel>
-                                            <TextBlock Text="LAST LOADED SCRIPT" Style="{StaticResource SectionLabel}"/>
-                                            <TextBlock x:Name="LastLoadedNameText" Text="{Binding DisplayTitle}" FontFamily="{StaticResource UiFont}" FontSize="12.5"
-                                                       FontWeight="SemiBold" Foreground="{StaticResource TextPrimary}" Margin="0,8,0,0" TextTrimming="CharacterEllipsis"
-                                                       ToolTip="{Binding DisplayTitle}"/>
-                                            <TextBlock x:Name="LastLoadedPathText" Text="{Binding PathDisplay}" FontFamily="{StaticResource MonoFontFamily}" FontSize="9.5"
-                                                       Foreground="{StaticResource TextMuted}" Margin="0,3,0,0" TextTrimming="CharacterEllipsis"
-                                                       ToolTip="{Binding PathTooltip}"/>
-                                            <Border Height="1" Background="{StaticResource PanelBorderSoft}" Margin="0,10,0,10"/>
-                                            <Grid>
-                                                <Grid.ColumnDefinitions>
-                                                    <ColumnDefinition Width="Auto"/>
-                                                    <ColumnDefinition Width="*"/>
-                                                </Grid.ColumnDefinitions>
-                                                <Border x:Name="LastBadge" Background="{Binding BadgeBackground}" CornerRadius="6" Padding="6,2" VerticalAlignment="Center">
-                                                    <TextBlock x:Name="LastBadgeText" Text="{Binding RunBadge}" FontFamily="{StaticResource MonoFontFamily}" FontSize="9"
-                                                               FontWeight="SemiBold" Foreground="{Binding BadgeForeground}"/>
-                                                </Border>
-                                                <TextBlock x:Name="LastHeadlineText" Grid.Column="1" Text="{Binding RunHeadline}" FontFamily="{StaticResource UiFont}"
-                                                           FontSize="11.5" FontWeight="SemiBold" Foreground="{StaticResource TextPrimary}" Margin="8,0,0,0"
-                                                           TextWrapping="Wrap" VerticalAlignment="Center"/>
-                                            </Grid>
-                                            <TextBlock x:Name="LastErrorText" Text="{Binding RunDetail}" FontFamily="{StaticResource BodyFont}" FontSize="10"
-                                                       Foreground="{Binding RunDetailBrush}" Margin="0,6,0,0" TextWrapping="Wrap"
-                                                       Visibility="{Binding RunDetailVisibility}"/>
-                                            <StackPanel Orientation="Horizontal" Margin="0,7,0,0">
-                                                <TextBlock x:Name="LastTargetText" Text="{Binding RunTarget}" FontFamily="{StaticResource MonoFontFamily}" FontSize="10"
-                                                           Foreground="{StaticResource TextMuted}" TextTrimming="CharacterEllipsis"/>
-                                                <TextBlock Text="&#x00B7;" Foreground="{StaticResource TextMuted}" Margin="5,0"/>
-                                                <TextBlock x:Name="LastTokenText" Text="{Binding RunToken}" FontFamily="{StaticResource MonoFontFamily}" FontSize="10"
-                                                           Foreground="{StaticResource TextMuted}"/>
-                                            </StackPanel>
-                                            <StackPanel Orientation="Horizontal" Margin="0,11,0,0">
-                                                <Button x:Name="LastLoadedOpenBtn" Style="{StaticResource AccentGhostButton}" Content="Open script"
-                                                        Click="LastLoadedOpenBtn_Click" Height="26" Padding="10,0" ToolTip="Open or select this script in Orbit"/>
-                                                <Button x:Name="LastLoadedCopyBtn" Style="{StaticResource GhostButton}" Content="Copy path"
-                                                        Click="LastLoadedCopyBtn_Click" Height="26" Margin="6,0,0,0" ToolTip="Copy the script path"/>
-                                            </StackPanel>
+                                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                            <TextBox x:Name="ConsoleFilterBox" Style="{StaticResource SpaceTextBox}" Width="186" Height="26" Padding="8,0"
+                                                     FontSize="10.5" VerticalContentAlignment="Center" TextChanged="ConsoleFilterBox_TextChanged"/>
+                                            <Button x:Name="ConsoleCopyBtn" Style="{StaticResource IconButton}" Width="26" Height="26" Content="&#xE8C8;"
+                                                    Click="ConsoleCopyBtn_Click" ToolTip="Copy console" Margin="6,0,0,0"/>
+                                            <Button x:Name="ConsoleClearBtn" Style="{StaticResource IconButton}" Width="26" Height="26" Content="&#xE74D;"
+                                                    Click="ConsoleClearBtn_Click" ToolTip="Clear console"/>
                                         </StackPanel>
-                                    </Border>
-                                </StackPanel>
-                            </ScrollViewer>
+                                    </Grid>
+                                    <ListBox x:Name="ConsoleList" Grid.Row="1" Background="Transparent" BorderThickness="0" Padding="12,2,10,6"
+                                             ItemTemplate="{StaticResource ConsoleTemplate}" FocusVisualStyle="{x:Null}"
+                                             ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                                        <ListBox.ItemContainerStyle>
+                                            <Style TargetType="ListBoxItem">
+                                                <Setter Property="Padding" Value="0"/>
+                                                <Setter Property="Margin" Value="0"/>
+                                                <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+                                                <Setter Property="IsHitTestVisible" Value="False"/>
+                                                <Setter Property="Template">
+                                                    <Setter.Value>
+                                                        <ControlTemplate TargetType="ListBoxItem">
+                                                            <ContentPresenter/>
+                                                        </ControlTemplate>
+                                                    </Setter.Value>
+                                                </Setter>
+                                            </Style>
+                                        </ListBox.ItemContainerStyle>
+                                    </ListBox>
+                                    <TextBlock x:Name="ConsoleEmpty" Grid.Row="1" Text="No output yet" FontFamily="{DynamicResource BodyFont}" FontSize="11"
+                                               Foreground="{DynamicResource TextMuted}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                </Grid>
+                            </Border>
+
+                            <!-- Status bar -->
+                            <Border Grid.Row="2" Background="{DynamicResource StatusBarBrush}" BorderBrush="{DynamicResource PanelBorderSoft}" BorderThickness="0,1,0,0" Padding="14,5">
+                                <Grid>
+                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                        <TextBlock x:Name="EditorMeta" Text="Ln 1, Col 1 · 1 line · 0 chars" FontFamily="{DynamicResource MonoFontFamily}"
+                                                   FontSize="10" Foreground="{DynamicResource TextMuted}" VerticalAlignment="Center"/>
+                                        <TextBlock Text="LUA" FontFamily="{DynamicResource MonoFontFamily}" FontSize="10" Foreground="{DynamicResource TextMuted}"
+                                                   Margin="16,0,0,0" VerticalAlignment="Center"/>
+                                        <TextBlock Text="UTF-8" FontFamily="{DynamicResource MonoFontFamily}" FontSize="10" Foreground="{DynamicResource TextMuted}"
+                                                   Margin="12,0,0,0" VerticalAlignment="Center"/>
+                                    </StackPanel>
+                                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                        <TextBlock x:Name="HeaderTargetText" Text="—" FontFamily="{DynamicResource MonoFontFamily}" FontSize="10"
+                                                   Foreground="{DynamicResource TextMuted}" VerticalAlignment="Center" ToolTip="Active target"/>
+                                        <Border Background="{DynamicResource ControlBrush}" BorderBrush="{DynamicResource ControlBorderBrush}" BorderThickness="1" CornerRadius="5" Padding="6,1" Margin="10,0,0,0">
+                                            <TextBlock x:Name="TimeoutChip" Text="8.0s" FontFamily="{DynamicResource MonoFontFamily}" FontSize="9.5"
+                                                       Foreground="{DynamicResource TextSecondary}" VerticalAlignment="Center" ToolTip="Script timeout"/>
+                                        </Border>
+                                        <TextBlock x:Name="EditorFooterStatus" Text="{Binding RunFooter}" HorizontalAlignment="Right" FontFamily="{DynamicResource BodyFont}"
+                                                   FontSize="10" Foreground="{DynamicResource TextMuted}" VerticalAlignment="Center" Margin="12,0,0,0"
+                                                   TextTrimming="CharacterEllipsis" MaxWidth="260"/>
+                                    </StackPanel>
+                                </Grid>
+                            </Border>
                         </Grid>
-                    </Grid>
+
+                        </Grid>
+
                     <!-- ============ SEARCH ============ -->
-                    <Grid x:Name="SearchView" Visibility="Collapsed">
+                    <Grid x:Name="SearchView" Visibility="Collapsed" Margin="18,16,18,16">
                         <Grid.RowDefinitions>
                             <RowDefinition Height="Auto"/>
                             <RowDefinition Height="Auto"/>
@@ -688,7 +717,7 @@
                         </Grid>
 
                         <!-- Source segment -->
-                        <Border Grid.Row="1" Background="{StaticResource PanelBrushSoft}" BorderBrush="{StaticResource PanelBorderSoft}" BorderThickness="1" CornerRadius="9" Padding="3" HorizontalAlignment="Left">
+                        <Border Grid.Row="1" Background="{DynamicResource PanelBrushSoft}" BorderBrush="{DynamicResource PanelBorderSoft}" BorderThickness="1" CornerRadius="9" Padding="3" HorizontalAlignment="Left">
                             <StackPanel Orientation="Horizontal">
                                 <RadioButton x:Name="SearchSourceAll" Style="{StaticResource SegmentedTab}" GroupName="SearchSource" Content="All Sources" MinWidth="96"
                                              IsChecked="True" Checked="SearchSource_Checked"/>
@@ -711,8 +740,8 @@
                                 <TextBox x:Name="SearchQueryBox" Style="{StaticResource SpaceTextBox}" Height="40" Padding="12,0" FontSize="13"
                                          VerticalContentAlignment="Center" KeyDown="SearchQueryBox_KeyDown" TextChanged="SearchQueryBox_TextChanged"
                                          MaxLength="100"/>
-                                <TextBlock x:Name="SearchPlaceholder" Text="Search the exact script name…" FontFamily="{StaticResource BodyFont}"
-                                           FontSize="13" Foreground="{StaticResource TextMuted}" Margin="14,0,0,0" VerticalAlignment="Center"
+                                <TextBlock x:Name="SearchPlaceholder" Text="Search the exact script name…" FontFamily="{DynamicResource BodyFont}"
+                                           FontSize="13" Foreground="{DynamicResource TextMuted}" Margin="14,0,0,0" VerticalAlignment="Center"
                                            IsHitTestVisible="False"/>
                             </Grid>
                             <Button x:Name="SearchGoBtn" Grid.Column="1" Style="{StaticResource PrimaryButton}" Content="Search" Click="SearchGoBtn_Click"
@@ -747,15 +776,15 @@
                         </Border>
 
                         <!-- Partial failure banner -->
-                        <Border x:Name="SearchBanner" Grid.Row="4" Background="#1FE8BD6B" BorderBrush="#40E8BD6B" BorderThickness="1" CornerRadius="8"
+                        <Border x:Name="SearchBanner" Grid.Row="4" Background="{DynamicResource WarningSoftBrush}" BorderBrush="{DynamicResource WarningBorderBrush}" BorderThickness="1" CornerRadius="8"
                                 Padding="11,8" Margin="0,10,0,0" Visibility="Collapsed">
                             <Grid>
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*"/>
                                     <ColumnDefinition Width="Auto"/>
                                 </Grid.ColumnDefinitions>
-                                <TextBlock x:Name="SearchBannerText" Text="" FontFamily="{StaticResource BodyFont}" FontSize="11"
-                                           Foreground="{StaticResource WarningBrush}" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                                <TextBlock x:Name="SearchBannerText" Text="" FontFamily="{DynamicResource BodyFont}" FontSize="11"
+                                           Foreground="{DynamicResource WarningBrush}" VerticalAlignment="Center" TextWrapping="Wrap"/>
                                 <Button x:Name="SearchBannerRetryBtn" Grid.Column="1" Style="{StaticResource GhostButton}" Content="Retry"
                                         Click="SearchRetry_Click" Height="26" Padding="11,0" Margin="10,0,0,0"/>
                             </Grid>
@@ -763,8 +792,8 @@
 
                         <!-- Summary line -->
                         <Grid Grid.Row="5" Margin="0,10,0,8">
-                            <TextBlock x:Name="SearchSummaryText" Text="Search scripts by exact name to begin." FontFamily="{StaticResource BodyFont}"
-                                       FontSize="10.5" Foreground="{StaticResource TextMuted}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                            <TextBlock x:Name="SearchSummaryText" Text="Search scripts by exact name to begin." FontFamily="{DynamicResource BodyFont}"
+                                       FontSize="10.5" Foreground="{DynamicResource TextMuted}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
                         </Grid>
 
                         <!-- Results region -->
@@ -775,14 +804,14 @@
 
                             <!-- Initial / empty state -->
                             <Border x:Name="SearchEmptyState" Style="{StaticResource Card}" VerticalAlignment="Center" HorizontalAlignment="Center"
-                                    MaxWidth="560" Padding="30,26" Background="{StaticResource PanelBrush}">
+                                    MaxWidth="560" Padding="30,26" Background="{DynamicResource PanelBrush}">
                                 <StackPanel HorizontalAlignment="Center">
-                                    <Border Width="40" Height="40" CornerRadius="12" Background="{StaticResource ControlBrush}" HorizontalAlignment="Center">
-                                        <TextBlock Text="&#xE721;" FontFamily="{StaticResource GlyphFont}" FontSize="16" Foreground="{StaticResource AccentCyan}"
+                                    <Border Width="40" Height="40" CornerRadius="12" Background="{DynamicResource ControlBrush}" HorizontalAlignment="Center">
+                                        <TextBlock Text="&#xE721;" FontFamily="{StaticResource GlyphFont}" FontSize="16" Foreground="{DynamicResource AccentCyan}"
                                                    HorizontalAlignment="Center" VerticalAlignment="Center"/>
                                     </Border>
-                                    <TextBlock x:Name="SearchEmptyTitle" Text="Search scripts by exact name" FontFamily="{StaticResource UiFont}" FontSize="15"
-                                               FontWeight="SemiBold" Foreground="{StaticResource TextPrimary}" HorizontalAlignment="Center" Margin="0,14,0,0"/>
+                                    <TextBlock x:Name="SearchEmptyTitle" Text="Search scripts by exact name" FontFamily="{DynamicResource UiFont}" FontSize="15"
+                                               FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}" HorizontalAlignment="Center" Margin="0,14,0,0"/>
                                     <TextBlock x:Name="SearchEmptySubtitle" Text="Queries ScriptBlox and RobloxScripts together, ranks exact title matches first, and loads the script straight into Orbit."
                                                Style="{StaticResource ViewSubtitle}" Margin="0,6,0,0" TextAlignment="Center" TextWrapping="Wrap"/>
                                     <TextBlock Text="TRY AN EXAMPLE" Style="{StaticResource SectionLabel}" HorizontalAlignment="Center" Margin="0,18,0,8"/>
@@ -796,10 +825,10 @@
 
                             <!-- Loading state -->
                             <Border x:Name="SearchLoadingPanel" Style="{StaticResource Card}" VerticalAlignment="Center" HorizontalAlignment="Center"
-                                    Width="380" Padding="24,20" Visibility="Collapsed" Background="{StaticResource PanelBrush}">
+                                    Width="380" Padding="24,20" Visibility="Collapsed" Background="{DynamicResource PanelBrush}">
                                 <StackPanel>
-                                    <TextBlock Text="Searching ScriptBlox and RobloxScripts…" FontFamily="{StaticResource UiFont}" FontSize="13"
-                                               FontWeight="SemiBold" Foreground="{StaticResource TextPrimary}" HorizontalAlignment="Center"/>
+                                    <TextBlock Text="Searching ScriptBlox and RobloxScripts…" FontFamily="{DynamicResource UiFont}" FontSize="13"
+                                               FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}" HorizontalAlignment="Center"/>
                                     <ProgressBar Style="{StaticResource SpaceProgress}" Height="4" IsIndeterminate="True" Margin="0,14,0,0"/>
                                     <TextBlock x:Name="SearchLoadingQueryText" Text="" Style="{StaticResource ViewSubtitle}" Margin="0,10,0,0" HorizontalAlignment="Center"/>
                                 </StackPanel>
@@ -807,14 +836,14 @@
 
                             <!-- All sources failed -->
                             <Border x:Name="SearchErrorPanel" Style="{StaticResource Card}" VerticalAlignment="Center" HorizontalAlignment="Center"
-                                    MaxWidth="520" Padding="26,22" Visibility="Collapsed" Background="{StaticResource PanelBrush}">
+                                    MaxWidth="520" Padding="26,22" Visibility="Collapsed" Background="{DynamicResource PanelBrush}">
                                 <StackPanel HorizontalAlignment="Center">
-                                    <Border Width="38" Height="38" CornerRadius="12" Background="#1FF07A93" HorizontalAlignment="Center">
-                                        <TextBlock Text="&#xE783;" FontFamily="{StaticResource GlyphFont}" FontSize="15" Foreground="{StaticResource DangerBrush}"
+                                    <Border Width="38" Height="38" CornerRadius="12" Background="{DynamicResource DangerSoftBrush}" HorizontalAlignment="Center">
+                                        <TextBlock Text="&#xE783;" FontFamily="{StaticResource GlyphFont}" FontSize="15" Foreground="{DynamicResource DangerBrush}"
                                                    HorizontalAlignment="Center" VerticalAlignment="Center"/>
                                     </Border>
-                                    <TextBlock Text="Search failed" FontFamily="{StaticResource UiFont}" FontSize="14" FontWeight="SemiBold"
-                                               Foreground="{StaticResource TextPrimary}" HorizontalAlignment="Center" Margin="0,12,0,0"/>
+                                    <TextBlock Text="Search failed" FontFamily="{DynamicResource UiFont}" FontSize="14" FontWeight="SemiBold"
+                                               Foreground="{DynamicResource TextPrimary}" HorizontalAlignment="Center" Margin="0,12,0,0"/>
                                     <TextBlock x:Name="SearchErrorText" Text="" Style="{StaticResource ViewSubtitle}" Margin="0,6,0,0"
                                                TextAlignment="Center" TextWrapping="Wrap"/>
                                     <Button x:Name="SearchErrorRetryBtn" Style="{StaticResource AccentGhostButton}" Content="Retry search" Click="SearchRetry_Click"
@@ -825,7 +854,7 @@
                     </Grid>
 
                     <!-- ============ BELT ============ -->
-                    <Grid x:Name="BeltView" Visibility="Collapsed">
+                    <Grid x:Name="BeltView" Visibility="Collapsed" Margin="18,16,18,16">
                         <Grid.RowDefinitions>
                             <RowDefinition Height="Auto"/>
                             <RowDefinition Height="*"/>
@@ -850,8 +879,8 @@
                                      ItemTemplate="{StaticResource ScriptTemplate}" ScrollViewer.HorizontalScrollBarVisibility="Disabled" Visibility="Collapsed"/>
                             <Border x:Name="BeltEmpty" Style="{StaticResource Card}" VerticalAlignment="Top" Padding="24" Visibility="Collapsed">
                                 <StackPanel HorizontalAlignment="Center">
-                                    <TextBlock Text="The belt is empty" FontFamily="{StaticResource UiFont}" FontSize="14" FontWeight="SemiBold"
-                                               Foreground="{StaticResource TextPrimary}" HorizontalAlignment="Center"/>
+                                    <TextBlock Text="The belt is empty" FontFamily="{DynamicResource UiFont}" FontSize="14" FontWeight="SemiBold"
+                                               Foreground="{DynamicResource TextPrimary}" HorizontalAlignment="Center"/>
                                     <TextBlock Text="Save a script from Orbit or create a new one here." Style="{StaticResource ViewSubtitle}" Margin="0,4,0,0" HorizontalAlignment="Center"/>
                                     <Button Style="{StaticResource AccentGhostButton}" Content="New script" Click="BeltNewBtn_Click" Margin="0,12,0,0" HorizontalAlignment="Center"/>
                                 </StackPanel>
@@ -860,7 +889,7 @@
                     </Grid>
 
                     <!-- ============ AUTO-EXECUTE ============ -->
-                    <Grid x:Name="AutoView" Visibility="Collapsed">
+                    <Grid x:Name="AutoView" Visibility="Collapsed" Margin="18,16,18,16">
                         <Grid.RowDefinitions>
                             <RowDefinition Height="Auto"/>
                             <RowDefinition Height="*"/>
@@ -881,8 +910,8 @@
                                             <StackPanel>
                                                 <CheckBox x:Name="AutoToggle" Style="{StaticResource ToggleSwitch}" Content="Auto-Execute"
                                                           HorizontalAlignment="Left" Checked="AutoToggle_Changed" Unchecked="AutoToggle_Changed"/>
-                                                <TextBlock x:Name="AutoStateText" Text="STOPPED" FontFamily="{StaticResource UiFont}" FontSize="22" FontWeight="SemiBold"
-                                                           Foreground="{StaticResource TextMuted}" Margin="0,10,0,0"/>
+                                                <TextBlock x:Name="AutoStateText" Text="STOPPED" FontFamily="{DynamicResource UiFont}" FontSize="22" FontWeight="SemiBold"
+                                                           Foreground="{DynamicResource TextMuted}" Margin="0,10,0,0"/>
                                                 <TextBlock x:Name="AutoStateDetailText" Text="Turn on Auto-Execute to run the selected script on a timer."
                                                            Style="{StaticResource ViewSubtitle}" Margin="0,3,0,0" TextWrapping="Wrap"/>
                                             </StackPanel>
@@ -896,10 +925,10 @@
                                         <ProgressBar x:Name="AutoProgress" Style="{StaticResource SpaceProgress}" Height="6" Margin="0,14,0,0"
                                                      Minimum="0" Maximum="1" Value="0"/>
                                         <Grid Margin="0,8,0,0">
-                                            <TextBlock x:Name="AutoCountdownText" Text="Idle" FontFamily="{StaticResource MonoFontFamily}" FontSize="10"
-                                                       Foreground="{StaticResource TextSecondary}" VerticalAlignment="Center"/>
-                                            <TextBlock x:Name="AutoLastRunText" Text="No runs yet" FontFamily="{StaticResource MonoFontFamily}" FontSize="10"
-                                                       Foreground="{StaticResource TextMuted}" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                                            <TextBlock x:Name="AutoCountdownText" Text="Idle" FontFamily="{DynamicResource MonoFontFamily}" FontSize="10"
+                                                       Foreground="{DynamicResource TextSecondary}" VerticalAlignment="Center"/>
+                                            <TextBlock x:Name="AutoLastRunText" Text="No runs yet" FontFamily="{DynamicResource MonoFontFamily}" FontSize="10"
+                                                       Foreground="{DynamicResource TextMuted}" HorizontalAlignment="Right" VerticalAlignment="Center"/>
                                         </Grid>
                                         <Grid Margin="0,14,0,0">
                                             <Grid.ColumnDefinitions>
@@ -907,25 +936,25 @@
                                                 <ColumnDefinition Width="*"/>
                                                 <ColumnDefinition Width="*"/>
                                             </Grid.ColumnDefinitions>
-                                            <Border Background="{StaticResource ControlBrush}" CornerRadius="9" Padding="12,9" Margin="0,0,8,0">
+                                            <Border Background="{DynamicResource ControlBrush}" CornerRadius="9" Padding="12,9" Margin="0,0,8,0">
                                                 <StackPanel>
                                                     <TextBlock Text="RUNS" Style="{StaticResource SectionLabel}"/>
-                                                    <TextBlock x:Name="AutoRunsText" Text="0" FontFamily="{StaticResource UiFont}" FontSize="18" FontWeight="SemiBold"
-                                                               Foreground="{StaticResource TextPrimary}" Margin="0,3,0,0"/>
+                                                    <TextBlock x:Name="AutoRunsText" Text="0" FontFamily="{DynamicResource UiFont}" FontSize="18" FontWeight="SemiBold"
+                                                               Foreground="{DynamicResource TextPrimary}" Margin="0,3,0,0"/>
                                                 </StackPanel>
                                             </Border>
-                                            <Border Grid.Column="1" Background="{StaticResource ControlBrush}" CornerRadius="9" Padding="12,9" Margin="0,0,8,0">
+                                            <Border Grid.Column="1" Background="{DynamicResource ControlBrush}" CornerRadius="9" Padding="12,9" Margin="0,0,8,0">
                                                 <StackPanel>
                                                     <TextBlock Text="SUCCEEDED" Style="{StaticResource SectionLabel}"/>
-                                                    <TextBlock x:Name="AutoOkText" Text="0" FontFamily="{StaticResource UiFont}" FontSize="18" FontWeight="SemiBold"
-                                                               Foreground="{StaticResource SuccessBrush}" Margin="0,3,0,0"/>
+                                                    <TextBlock x:Name="AutoOkText" Text="0" FontFamily="{DynamicResource UiFont}" FontSize="18" FontWeight="SemiBold"
+                                                               Foreground="{DynamicResource SuccessBrush}" Margin="0,3,0,0"/>
                                                 </StackPanel>
                                             </Border>
-                                            <Border Grid.Column="2" Background="{StaticResource ControlBrush}" CornerRadius="9" Padding="12,9">
+                                            <Border Grid.Column="2" Background="{DynamicResource ControlBrush}" CornerRadius="9" Padding="12,9">
                                                 <StackPanel>
                                                     <TextBlock Text="FAILED" Style="{StaticResource SectionLabel}"/>
-                                                    <TextBlock x:Name="AutoFailText" Text="0" FontFamily="{StaticResource UiFont}" FontSize="18" FontWeight="SemiBold"
-                                                               Foreground="{StaticResource DangerBrush}" Margin="0,3,0,0"/>
+                                                    <TextBlock x:Name="AutoFailText" Text="0" FontFamily="{DynamicResource UiFont}" FontSize="18" FontWeight="SemiBold"
+                                                               Foreground="{DynamicResource DangerBrush}" Margin="0,3,0,0"/>
                                                 </StackPanel>
                                             </Border>
                                         </Grid>
@@ -961,14 +990,14 @@
                                                 <ColumnDefinition Width="Auto"/>
                                             </Grid.ColumnDefinitions>
                                             <StackPanel VerticalAlignment="Center" Margin="0,0,12,0">
-                                                <TextBlock Text="Interval between launches (seconds)" FontFamily="{StaticResource BodyFont}" FontSize="11.5"
-                                                           Foreground="{StaticResource TextSecondary}"/>
+                                                <TextBlock Text="Interval between launches (seconds)" FontFamily="{DynamicResource BodyFont}" FontSize="11.5"
+                                                           Foreground="{DynamicResource TextSecondary}"/>
                                                 <TextBlock Text="1 to 120 seconds. A new cycle starts only after the previous launch finishes." Style="{StaticResource ViewSubtitle}"
                                                            Margin="0,3,0,0" TextWrapping="Wrap"/>
                                             </StackPanel>
                                             <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
                                                 <TextBox x:Name="AutoIntervalBox" Style="{StaticResource SpaceTextBox}" Width="64" Height="32" TextAlignment="Center"
-                                                         FontFamily="{StaticResource MonoFontFamily}" KeyDown="AutoIntervalBox_KeyDown"/>
+                                                         FontFamily="{DynamicResource MonoFontFamily}" KeyDown="AutoIntervalBox_KeyDown"/>
                                                 <Button x:Name="AutoIntervalApplyBtn" Style="{StaticResource AccentGhostButton}" Content="Apply"
                                                         Click="AutoIntervalApplyBtn_Click" Height="32" Margin="6,0,0,0"/>
                                             </StackPanel>
@@ -981,18 +1010,18 @@
                                             <Button Style="{StaticResource GhostButton}" Content="30s" Tag="30" Click="AutoPreset_Click" Height="26" Padding="10,0" Margin="0,0,5,0"/>
                                             <Button Style="{StaticResource GhostButton}" Content="60s" Tag="60" Click="AutoPreset_Click" Height="26" Padding="10,0"/>
                                         </StackPanel>
-                                        <TextBlock x:Name="AutoIntervalHint" Text="" FontFamily="{StaticResource BodyFont}" FontSize="10"
-                                                   Foreground="{StaticResource TextMuted}" Margin="0,8,0,0"/>
+                                        <TextBlock x:Name="AutoIntervalHint" Text="" FontFamily="{DynamicResource BodyFont}" FontSize="10"
+                                                   Foreground="{DynamicResource TextMuted}" Margin="0,8,0,0"/>
                                     </StackPanel>
                                 </Border>
 
                                 <Border Style="{StaticResource Card}" Padding="16,15" Margin="0,10,0,0">
                                     <StackPanel>
                                         <TextBlock Text="LAST RESULT" Style="{StaticResource SectionLabel}"/>
-                                        <TextBlock x:Name="AutoLastScriptText" Text="No script launched yet" FontFamily="{StaticResource UiFont}" FontSize="12.5"
-                                                   FontWeight="SemiBold" Foreground="{StaticResource TextPrimary}" Margin="0,7,0,0" TextTrimming="CharacterEllipsis"/>
-                                        <TextBlock x:Name="AutoLastMessageText" Text="Auto-execute is off." FontFamily="{StaticResource BodyFont}" FontSize="11"
-                                                   Foreground="{StaticResource TextSecondary}" Margin="0,4,0,0" TextWrapping="Wrap"/>
+                                        <TextBlock x:Name="AutoLastScriptText" Text="No script launched yet" FontFamily="{DynamicResource UiFont}" FontSize="12.5"
+                                                   FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}" Margin="0,7,0,0" TextTrimming="CharacterEllipsis"/>
+                                        <TextBlock x:Name="AutoLastMessageText" Text="Auto-execute is off." FontFamily="{DynamicResource BodyFont}" FontSize="11"
+                                                   Foreground="{DynamicResource TextSecondary}" Margin="0,4,0,0" TextWrapping="Wrap"/>
                                         <TextBlock Text="Every cycle runs through the normal launch queue, so it never overlaps a manual launch. Results are written to Telemetry with an auto prefix."
                                                    Style="{StaticResource ViewSubtitle}" Margin="0,10,0,0" TextWrapping="Wrap"/>
                                     </StackPanel>
@@ -1002,7 +1031,7 @@
                     </Grid>
 
                     <!-- ============ DOCK ============ -->
-                    <Grid x:Name="DockView" Visibility="Collapsed">
+                    <Grid x:Name="DockView" Visibility="Collapsed" Margin="18,16,18,16">
                         <Grid.RowDefinitions>
                             <RowDefinition Height="Auto"/>
                             <RowDefinition Height="Auto"/>
@@ -1025,12 +1054,12 @@
                         <Border Grid.Row="1" Style="{StaticResource Card}" Padding="13,10" Margin="0,0,0,10" CornerRadius="10">
                             <Grid>
                                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                    <Ellipse Width="7" Height="7" Fill="{StaticResource AccentCyan}" VerticalAlignment="Center"/>
-                                    <TextBlock x:Name="DockActiveText" Text="No target docked" Margin="8,0,0,0" FontFamily="{StaticResource MonoFontFamily}" FontSize="11.5"
-                                               Foreground="{StaticResource TextPrimary}" VerticalAlignment="Center"/>
+                                    <Ellipse Width="7" Height="7" Fill="{DynamicResource AccentCyan}" VerticalAlignment="Center"/>
+                                    <TextBlock x:Name="DockActiveText" Text="No target docked" Margin="8,0,0,0" FontFamily="{DynamicResource MonoFontFamily}" FontSize="11.5"
+                                               Foreground="{DynamicResource TextPrimary}" VerticalAlignment="Center"/>
                                 </StackPanel>
-                                <TextBlock x:Name="DockActiveSub" Text="" HorizontalAlignment="Right" FontFamily="{StaticResource BodyFont}" FontSize="10"
-                                           Foreground="{StaticResource TextMuted}" VerticalAlignment="Center"/>
+                                <TextBlock x:Name="DockActiveSub" Text="" HorizontalAlignment="Right" FontFamily="{DynamicResource BodyFont}" FontSize="10"
+                                           Foreground="{DynamicResource TextMuted}" VerticalAlignment="Center"/>
                             </Grid>
                         </Border>
                         <Grid Grid.Row="2">
@@ -1039,8 +1068,8 @@
                                      SelectionChanged="DockList_SelectionChanged"/>
                             <Border x:Name="DockEmpty" Style="{StaticResource Card}" VerticalAlignment="Top" Padding="24" Visibility="Collapsed">
                                 <StackPanel HorizontalAlignment="Center">
-                                    <TextBlock Text="No Roblox process found" FontFamily="{StaticResource UiFont}" FontSize="14" FontWeight="SemiBold"
-                                               Foreground="{StaticResource TextPrimary}" HorizontalAlignment="Center"/>
+                                    <TextBlock Text="No Roblox process found" FontFamily="{DynamicResource UiFont}" FontSize="14" FontWeight="SemiBold"
+                                               Foreground="{DynamicResource TextPrimary}" HorizontalAlignment="Center"/>
                                     <TextBlock Text="Launch Roblox, then scan again." Style="{StaticResource ViewSubtitle}" Margin="0,4,0,0" HorizontalAlignment="Center"/>
                                     <Button Style="{StaticResource AccentGhostButton}" Content="Scan" Click="DockRefreshBtn_Click" Margin="0,12,0,0" HorizontalAlignment="Center"/>
                                 </StackPanel>
@@ -1049,7 +1078,7 @@
                     </Grid>
 
                     <!-- ============ MULTI-ACCOUNTS ============ -->
-                    <Grid x:Name="MultiView" Visibility="Collapsed">
+                    <Grid x:Name="MultiView" Visibility="Collapsed" Margin="18,16,18,16">
                         <Grid.RowDefinitions>
                             <RowDefinition Height="Auto"/>
                             <RowDefinition Height="Auto"/>
@@ -1079,17 +1108,17 @@
                         <Border Grid.Row="1" Style="{StaticResource Card}" Padding="13,10" Margin="0,0,0,10" CornerRadius="10">
                             <Grid>
                                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                    <Ellipse x:Name="MultiGuardDot" Width="7" Height="7" Fill="{StaticResource AccentCyan}" VerticalAlignment="Center"/>
-                                    <TextBlock x:Name="MultiSummaryText" Text="No Roblox accounts yet" Margin="8,0,0,0" FontFamily="{StaticResource MonoFontFamily}" FontSize="11"
-                                               Foreground="{StaticResource TextPrimary}" VerticalAlignment="Center"/>
+                                    <Ellipse x:Name="MultiGuardDot" Width="7" Height="7" Fill="{DynamicResource AccentCyan}" VerticalAlignment="Center"/>
+                                    <TextBlock x:Name="MultiSummaryText" Text="No Roblox accounts yet" Margin="8,0,0,0" FontFamily="{DynamicResource MonoFontFamily}" FontSize="11"
+                                               Foreground="{DynamicResource TextPrimary}" VerticalAlignment="Center"/>
                                 </StackPanel>
-                                <TextBlock x:Name="MultiGuardText" Text="MULTI-INSTANCE GUARD OFF" HorizontalAlignment="Right" FontFamily="{StaticResource BodyFont}" FontSize="10"
-                                           Foreground="{StaticResource TextMuted}" VerticalAlignment="Center"/>
+                                <TextBlock x:Name="MultiGuardText" Text="MULTI-INSTANCE GUARD OFF" HorizontalAlignment="Right" FontFamily="{DynamicResource BodyFont}" FontSize="10"
+                                           Foreground="{DynamicResource TextMuted}" VerticalAlignment="Center"/>
                             </Grid>
                         </Border>
-                        <Border Grid.Row="2" Background="#1F7CC4FF" BorderBrush="#407CC4FF" BorderThickness="1" CornerRadius="9" Padding="11,8" Margin="0,0,0,10">
+                        <Border Grid.Row="2" Background="{DynamicResource AccentSoftBrush}" BorderBrush="{DynamicResource AccentBorderBrush}" BorderThickness="1" CornerRadius="9" Padding="11,8" Margin="0,0,0,10">
                             <TextBlock x:Name="MultiHintText" Text="Sign in to each Roblox account once. Haumea keeps every session locally (encrypted) and opens a dedicated Roblox instance per account. Pick a Belt script per account; Run script executes it on that instance only, in parallel with the others."
-                                       FontFamily="{StaticResource BodyFont}" FontSize="10.5" Foreground="{StaticResource TextSecondary}" TextWrapping="Wrap"/>
+                                       FontFamily="{DynamicResource BodyFont}" FontSize="10.5" Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap"/>
                         </Border>
                         <Grid Grid.Row="3">
                             <ListBox x:Name="MultiList" Background="Transparent" BorderThickness="0" ItemContainerStyle="{StaticResource SpaceListItem}"
@@ -1097,8 +1126,8 @@
                                      FocusVisualStyle="{x:Null}"/>
                             <Border x:Name="MultiEmpty" Style="{StaticResource Card}" VerticalAlignment="Top" Padding="24" Visibility="Collapsed">
                                 <StackPanel HorizontalAlignment="Center">
-                                    <TextBlock Text="No Roblox accounts yet" FontFamily="{StaticResource UiFont}" FontSize="14" FontWeight="SemiBold"
-                                               Foreground="{StaticResource TextPrimary}" HorizontalAlignment="Center"/>
+                                    <TextBlock Text="No Roblox accounts yet" FontFamily="{DynamicResource UiFont}" FontSize="14" FontWeight="SemiBold"
+                                               Foreground="{DynamicResource TextPrimary}" HorizontalAlignment="Center"/>
                                     <TextBlock Text="Add an account to sign in once and keep the session for multi-instance launches." Style="{StaticResource ViewSubtitle}"
                                                Margin="0,4,0,0" HorizontalAlignment="Center"/>
                                     <Button Style="{StaticResource AccentGhostButton}" Content="Add account" Click="MultiAddAccount_Click" Margin="0,12,0,0" HorizontalAlignment="Center"/>
@@ -1107,7 +1136,7 @@
                         </Grid>
                     </Grid>
                     <!-- ============ TELEMETRY ============ -->
-                    <Grid x:Name="TelemetryView" Visibility="Collapsed">
+                    <Grid x:Name="TelemetryView" Visibility="Collapsed" Margin="18,16,18,16">
                         <Grid.RowDefinitions>
                             <RowDefinition Height="Auto"/>
                             <RowDefinition Height="*"/>
@@ -1123,11 +1152,11 @@
                             </StackPanel>
                             <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
                                 <TextBlock Text="OK" Style="{StaticResource SectionLabel}" VerticalAlignment="Center"/>
-                                <TextBlock x:Name="TelemetryOkText" Text="0" Margin="5,0,12,0" FontFamily="{StaticResource MonoFontFamily}" FontSize="11"
-                                           Foreground="{StaticResource SuccessBrush}" VerticalAlignment="Center"/>
+                                <TextBlock x:Name="TelemetryOkText" Text="0" Margin="5,0,12,0" FontFamily="{DynamicResource MonoFontFamily}" FontSize="11"
+                                           Foreground="{DynamicResource SuccessBrush}" VerticalAlignment="Center"/>
                                 <TextBlock Text="FAULTS" Style="{StaticResource SectionLabel}" VerticalAlignment="Center"/>
-                                <TextBlock x:Name="TelemetryErrText" Text="0" Margin="5,0,14,0" FontFamily="{StaticResource MonoFontFamily}" FontSize="11"
-                                           Foreground="{StaticResource DangerBrush}" VerticalAlignment="Center"/>
+                                <TextBlock x:Name="TelemetryErrText" Text="0" Margin="5,0,14,0" FontFamily="{DynamicResource MonoFontFamily}" FontSize="11"
+                                           Foreground="{DynamicResource DangerBrush}" VerticalAlignment="Center"/>
                                 <Button Style="{StaticResource GhostButton}" Content="Reload" Click="TelemetryRefreshBtn_Click" Height="30" Margin="0,0,6,0"/>
                                 <Button Style="{StaticResource GhostButton}" Content="Clear" Click="TelemetryClearBtn_Click" Height="30"/>
                             </StackPanel>
@@ -1138,132 +1167,333 @@
                             </ScrollViewer>
                             <Border x:Name="TelemetryEmpty" Style="{StaticResource Card}" VerticalAlignment="Top" Padding="24" Visibility="Collapsed">
                                 <StackPanel HorizontalAlignment="Center">
-                                    <TextBlock Text="No telemetry yet" FontFamily="{StaticResource UiFont}" FontSize="14" FontWeight="SemiBold"
-                                               Foreground="{StaticResource TextPrimary}" HorizontalAlignment="Center"/>
+                                    <TextBlock Text="No telemetry yet" FontFamily="{DynamicResource UiFont}" FontSize="14" FontWeight="SemiBold"
+                                               Foreground="{DynamicResource TextPrimary}" HorizontalAlignment="Center"/>
                                     <TextBlock Text="Run a script from Orbit to see results here." Style="{StaticResource ViewSubtitle}" Margin="0,4,0,0" HorizontalAlignment="Center"/>
                                 </StackPanel>
                             </Border>
                         </Grid>
                     </Grid>
 
-                    <!-- ============ CONFIG ============ -->
-                    <Grid x:Name="ConfigView" Visibility="Collapsed">
-                        <Grid.RowDefinitions>
-                            <RowDefinition Height="Auto"/>
-                            <RowDefinition Height="*"/>
-                        </Grid.RowDefinitions>
-                        <StackPanel Margin="0,0,0,14">
-                            <TextBlock Text="CONFIG" Style="{StaticResource ViewTitle}"/>
-                            <TextBlock Text="Runtime paths, launch defaults and license" Style="{StaticResource ViewSubtitle}" Margin="0,2,0,0"/>
-                        </StackPanel>
-                        <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-                            <StackPanel MaxWidth="700" HorizontalAlignment="Left" Width="680">
-                                <Border Style="{StaticResource Card}" Padding="16,14">
-                                    <StackPanel>
-                                        <TextBlock Text="PYTHON RUNTIME" Style="{StaticResource SectionLabel}"/>
-                                        <TextBlock Text="Interpreter used to run the engine. Use auto to discover the local Python install."
-                                                   Style="{StaticResource ViewSubtitle}" Margin="0,3,0,0" TextWrapping="Wrap"/>
-                                        <Grid Margin="0,9,0,0">
-                                            <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="*"/>
-                                                <ColumnDefinition Width="Auto"/>
-                                                <ColumnDefinition Width="Auto"/>
-                                            </Grid.ColumnDefinitions>
-                                            <TextBox x:Name="PythonPathBox" Style="{StaticResource SpaceTextBox}" Height="32" VerticalAlignment="Center"/>
-                                            <Button Grid.Column="1" Style="{StaticResource GhostButton}" Content="Auto" Click="PythonAutoBtn_Click" Height="32" Margin="6,0,0,0"/>
-                                            <Button Grid.Column="2" Style="{StaticResource GhostButton}" Content="Test" Click="PythonTestBtn_Click" Height="32" Margin="6,0,0,0"/>
-                                        </Grid>
-                                        <TextBlock x:Name="PythonResolvedText" Text="Resolved: —" FontFamily="{StaticResource MonoFontFamily}" FontSize="10"
-                                                   Foreground="{StaticResource TextSecondary}" Margin="0,8,0,0" TextWrapping="Wrap"/>
-                                        <TextBlock x:Name="PythonTestText" Text="" FontFamily="{StaticResource BodyFont}" FontSize="10"
-                                                   Foreground="{StaticResource SuccessBrush}" Margin="0,3,0,0"/>
-                                    </StackPanel>
-                                </Border>
+                    <!-- ============ CONFIG (Flux-style settings) ============ -->
+                    <Grid x:Name="ConfigView" Visibility="Collapsed" Margin="18,16,18,16">
+                        <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="0.44*"/>
+                                    <ColumnDefinition Width="0.56*"/>
+                                </Grid.ColumnDefinitions>
 
-                                <Border Style="{StaticResource Card}" Padding="16,14" Margin="0,10,0,0">
-                                    <StackPanel>
-                                        <TextBlock Text="LAUNCH DEFAULTS" Style="{StaticResource SectionLabel}"/>
-                                        <Grid Margin="0,9,0,0">
-                                            <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="170"/>
-                                                <ColumnDefinition Width="*"/>
-                                            </Grid.ColumnDefinitions>
-                                            <StackPanel>
-                                                <TextBlock Text="Script timeout (s)" FontFamily="{StaticResource BodyFont}" FontSize="11" Foreground="{StaticResource TextSecondary}"/>
-                                                <TextBox x:Name="TimeoutBox" Style="{StaticResource SpaceTextBox}" Height="32" Margin="0,6,0,0" Width="110" HorizontalAlignment="Left"/>
+                                <!-- Left column -->
+                                <StackPanel Grid.Column="0" Margin="0,0,12,0">
+                                    <Border Style="{StaticResource SettingsCard}">
+                                        <StackPanel>
+                                            <TextBlock Text="Interface" Style="{StaticResource SettingsTitle}" Margin="0,0,0,10"/>
+                                            <Grid Margin="0,0,0,8">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*"/>
+                                                    <ColumnDefinition Width="144"/>
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock Text="Menu key" Style="{StaticResource SettingsLabel}" VerticalAlignment="Center"/>
+                                                <ComboBox x:Name="MenuKeyBox" Grid.Column="1" Style="{StaticResource SpaceComboBox}" SelectionChanged="Option_Changed">
+                                                    <ComboBoxItem Content="Insert" Tag="Insert"/>
+                                                    <ComboBoxItem Content="F1" Tag="F1"/>
+                                                    <ComboBoxItem Content="F2" Tag="F2"/>
+                                                    <ComboBoxItem Content="F3" Tag="F3"/>
+                                                    <ComboBoxItem Content="Delete" Tag="Delete"/>
+                                                    <ComboBoxItem Content="Home" Tag="Home"/>
+                                                </ComboBox>
+                                            </Grid>
+                                            <Grid Margin="0,0,0,8">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*"/>
+                                                    <ColumnDefinition Width="144"/>
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock Text="Font" Style="{StaticResource SettingsLabel}" VerticalAlignment="Center"/>
+                                                <ComboBox x:Name="UiFontBox" Grid.Column="1" Style="{StaticResource SpaceComboBox}" SelectionChanged="Option_Changed">
+                                                    <ComboBoxItem Content="Segoe UI" Tag="Segoe UI"/>
+                                                    <ComboBoxItem Content="Calibri" Tag="Calibri"/>
+                                                    <ComboBoxItem Content="Candara" Tag="Candara"/>
+                                                    <ComboBoxItem Content="Corbel" Tag="Corbel"/>
+                                                    <ComboBoxItem Content="Trebuchet MS" Tag="Trebuchet MS"/>
+                                                    <ComboBoxItem Content="Verdana" Tag="Verdana"/>
+                                                    <ComboBoxItem Content="Tahoma" Tag="Tahoma"/>
+                                                    <ComboBoxItem Content="Arial" Tag="Arial"/>
+                                                    <ComboBoxItem Content="Bahnschrift" Tag="Bahnschrift"/>
+                                                </ComboBox>
+                                            </Grid>
+                                            <Grid Margin="0,0,0,8">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*"/>
+                                                    <ColumnDefinition Width="144"/>
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock Text="UI scale" Style="{StaticResource SettingsLabel}" VerticalAlignment="Center"/>
+                                                <ComboBox x:Name="UiScaleBox" Grid.Column="1" Style="{StaticResource SpaceComboBox}" SelectionChanged="Option_Changed">
+                                                    <ComboBoxItem Content="80%" Tag="80"/>
+                                                    <ComboBoxItem Content="90%" Tag="90"/>
+                                                    <ComboBoxItem Content="100%" Tag="100"/>
+                                                    <ComboBoxItem Content="110%" Tag="110"/>
+                                                    <ComboBoxItem Content="125%" Tag="125"/>
+                                                </ComboBox>
+                                            </Grid>
+                                            <Grid Margin="0,0,0,8">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*"/>
+                                                    <ColumnDefinition Width="144"/>
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock Text="Language" Style="{StaticResource SettingsLabel}" VerticalAlignment="Center"/>
+                                                <ComboBox x:Name="LanguageBox" Grid.Column="1" Style="{StaticResource SpaceComboBox}" SelectionChanged="Option_Changed">
+                                                    <ComboBoxItem Content="English" Tag="English"/>
+                                                    <ComboBoxItem Content="Português" Tag="Português"/>
+                                                </ComboBox>
+                                            </Grid>
+                                            <Grid Margin="0,0,0,8">
+                                                <TextBlock Text="Animations" Style="{StaticResource SettingsLabel}" VerticalAlignment="Center"/>
+                                                <CheckBox x:Name="AnimationsToggle" HorizontalAlignment="Right" Style="{StaticResource ToggleSwitch}" Checked="Option_Changed" Unchecked="Option_Changed"/>
+                                            </Grid>
+                                            <Grid Margin="0,0,0,8">
+                                                <TextBlock Text="Watermark" Style="{StaticResource SettingsLabel}" VerticalAlignment="Center"/>
+                                                <CheckBox x:Name="WatermarkToggle" HorizontalAlignment="Right" Style="{StaticResource ToggleSwitch}" Checked="Option_Changed" Unchecked="Option_Changed"/>
+                                            </Grid>
+                                            <Grid>
+                                                <TextBlock Text="Notifications" Style="{StaticResource SettingsLabel}" VerticalAlignment="Center"/>
+                                                <CheckBox x:Name="NotificationsToggle" HorizontalAlignment="Right" Style="{StaticResource ToggleSwitch}" Checked="Option_Changed" Unchecked="Option_Changed"/>
+                                            </Grid>
+                                        </StackPanel>
+                                    </Border>
+
+                                    <Border Style="{StaticResource SettingsCard}" Margin="0,10,0,0">
+                                        <StackPanel>
+                                            <TextBlock Text="Accent" Style="{StaticResource SettingsTitle}"/>
+                                            <TextBlock Text="Accent colour" Style="{StaticResource SettingsLabel}" Margin="0,3,0,9"/>
+                                            <StackPanel Orientation="Horizontal">
+                                                <RadioButton x:Name="AccentWhite" Style="{StaticResource AccentSwatch}" GroupName="Accent" Background="#F4F6FA" Tag="white" Checked="AccentSwatch_Checked" ToolTip="White"/>
+                                                <RadioButton x:Name="AccentPink" Style="{StaticResource AccentSwatch}" GroupName="Accent" Background="#F28BB1" Tag="pink" Checked="AccentSwatch_Checked" ToolTip="Pink"/>
+                                                <RadioButton x:Name="AccentGreen" Style="{StaticResource AccentSwatch}" GroupName="Accent" Background="#5BD69F" Tag="green" Checked="AccentSwatch_Checked" ToolTip="Green"/>
+                                                <RadioButton x:Name="AccentYellow" Style="{StaticResource AccentSwatch}" GroupName="Accent" Background="#F2C94C" Tag="yellow" Checked="AccentSwatch_Checked" ToolTip="Yellow"/>
+                                                <RadioButton x:Name="AccentBlue" Style="{StaticResource AccentSwatch}" GroupName="Accent" Background="#6FAEFF" Tag="blue" Checked="AccentSwatch_Checked" ToolTip="Blue"/>
+                                                <RadioButton x:Name="AccentPurple" Style="{StaticResource AccentSwatch}" GroupName="Accent" Background="#A797FF" Tag="purple" Checked="AccentSwatch_Checked" ToolTip="Purple"/>
                                             </StackPanel>
-                                            <StackPanel Grid.Column="1" Margin="14,0,0,0">
-                                                <TextBlock Text="Dock" FontFamily="{StaticResource BodyFont}" FontSize="11" Foreground="{StaticResource TextSecondary}"/>
-                                                <CheckBox x:Name="AutoDockBox" Style="{StaticResource ToggleSwitch}" Content="Auto-dock the first Roblox instance on startup" Margin="0,8,0,0"/>
-                                                <TextBlock Text="ENGINE DIRECTORY" Style="{StaticResource SectionLabel}" Margin="0,12,0,0"/>
-                                                <TextBlock x:Name="EngineDirText" Text="—" FontFamily="{StaticResource MonoFontFamily}" FontSize="10"
-                                                           Foreground="{StaticResource TextSecondary}" Margin="0,2,0,0" TextWrapping="Wrap"/>
+                                        </StackPanel>
+                                    </Border>
+
+                                    <Border Style="{StaticResource SettingsCard}" Margin="0,10,0,0">
+                                        <StackPanel>
+                                            <TextBlock Text="Behaviour" Style="{StaticResource SettingsTitle}" Margin="0,0,0,9"/>
+                                            <CheckBox x:Name="UnlockFpsToggle" Style="{StaticResource SpaceCheckBox}" Content="Unlock FPS"
+                                                      Checked="Option_Changed" Unchecked="Option_Changed"/>
+                                            <CheckBox x:Name="AutoAttachToggle" Style="{StaticResource SpaceCheckBox}" Content="Auto attach" Margin="0,8,0,0"
+                                                      Checked="Option_Changed" Unchecked="Option_Changed"/>
+                                            <CheckBox x:Name="ConfirmClearToggle" Style="{StaticResource SpaceCheckBox}" Content="Confirm clear" Margin="0,8,0,0"
+                                                      Checked="Option_Changed" Unchecked="Option_Changed"/>
+                                            <CheckBox x:Name="AutoInjectToggle" Style="{StaticResource SpaceCheckBox}" Content="Auto inject" Margin="0,8,0,0"
+                                                      Checked="AutoInjectToggle_Changed" Unchecked="AutoInjectToggle_Changed"/>
+                                        </StackPanel>
+                                    </Border>
+                                    <TextBlock x:Name="ThemeFooterText" Text="theme: Light" FontFamily="{DynamicResource MonoFontFamily}" FontSize="10.5"
+                                               Foreground="{DynamicResource TextSecondary}" Margin="4,12,0,0"/>
+                                </StackPanel>
+
+                                <!-- Right column -->
+                                <StackPanel Grid.Column="1" Margin="12,0,0,0">
+                                    <Border Style="{StaticResource SettingsCard}">
+                                        <StackPanel>
+                                            <TextBlock Text="Themes" Style="{StaticResource SettingsTitle}" Margin="0,0,0,10"/>
+                                            <UniformGrid Columns="3" Margin="0,0,-10,0">
+                                                <RadioButton x:Name="ThemeDefault" Style="{StaticResource ThemeTile}" GroupName="Theme" Tag="default" Checked="ThemeTile_Checked">
+                                                    <StackPanel>
+                                                        <Border Height="62" CornerRadius="6" ClipToBounds="True">
+                                                            <Image Source="pack://application:,,,/Assets/themes/default-1.jpg" Stretch="UniformToFill"/>
+                                                        </Border>
+                                                        <TextBlock Text="Default" FontFamily="{DynamicResource BodyFont}" FontSize="10.5" HorizontalAlignment="Center" Margin="0,4,0,1" Foreground="{DynamicResource TextSecondary}"/>
+                                                    </StackPanel>
+                                                </RadioButton>
+                                                <RadioButton x:Name="ThemeStarry" Style="{StaticResource ThemeTile}" GroupName="Theme" Tag="starry" Checked="ThemeTile_Checked">
+                                                    <StackPanel>
+                                                        <Border Height="62" CornerRadius="6" ClipToBounds="True">
+                                                            <Image Source="pack://application:,,,/Assets/themes/starry-1.jpg" Stretch="UniformToFill"/>
+                                                        </Border>
+                                                        <TextBlock Text="Starry Night" FontFamily="{DynamicResource BodyFont}" FontSize="10.5" HorizontalAlignment="Center" Margin="0,4,0,1" Foreground="{DynamicResource TextSecondary}"/>
+                                                    </StackPanel>
+                                                </RadioButton>
+                                                <RadioButton x:Name="ThemeMatterhorn" Style="{StaticResource ThemeTile}" GroupName="Theme" Tag="matterhorn" Checked="ThemeTile_Checked">
+                                                    <StackPanel>
+                                                        <Border Height="62" CornerRadius="6" ClipToBounds="True">
+                                                            <Image Source="pack://application:,,,/Assets/themes/matterhorn-1.jpg" Stretch="UniformToFill"/>
+                                                        </Border>
+                                                        <TextBlock Text="Matterhorn" FontFamily="{DynamicResource BodyFont}" FontSize="10.5" HorizontalAlignment="Center" Margin="0,4,0,1" Foreground="{DynamicResource TextSecondary}"/>
+                                                    </StackPanel>
+                                                </RadioButton>
+                                                <RadioButton x:Name="ThemeSnowAlps" Style="{StaticResource ThemeTile}" GroupName="Theme" Tag="snowalps" Checked="ThemeTile_Checked">
+                                                    <StackPanel>
+                                                        <Border Height="62" CornerRadius="6" ClipToBounds="True">
+                                                            <Image Source="pack://application:,,,/Assets/themes/snowalps-1.jpg" Stretch="UniformToFill"/>
+                                                        </Border>
+                                                        <TextBlock Text="Snow Alps" FontFamily="{DynamicResource BodyFont}" FontSize="10.5" HorizontalAlignment="Center" Margin="0,4,0,1" Foreground="{DynamicResource TextSecondary}"/>
+                                                    </StackPanel>
+                                                </RadioButton>
+                                                <RadioButton x:Name="ThemeOcean" Style="{StaticResource ThemeTile}" GroupName="Theme" Tag="ocean" Checked="ThemeTile_Checked">
+                                                    <StackPanel>
+                                                        <Border Height="62" CornerRadius="6" ClipToBounds="True">
+                                                            <Image Source="pack://application:,,,/Assets/themes/ocean-1.jpg" Stretch="UniformToFill"/>
+                                                        </Border>
+                                                        <TextBlock Text="Ocean" FontFamily="{DynamicResource BodyFont}" FontSize="10.5" HorizontalAlignment="Center" Margin="0,4,0,1" Foreground="{DynamicResource TextSecondary}"/>
+                                                    </StackPanel>
+                                                </RadioButton>
+                                                <RadioButton x:Name="ThemeLight" Style="{StaticResource ThemeTile}" GroupName="Theme" Tag="light" Checked="ThemeTile_Checked">
+                                                    <StackPanel>
+                                                        <Border Height="62" CornerRadius="6" ClipToBounds="True">
+                                                            <Image Source="pack://application:,,,/Assets/themes/light-1.jpg" Stretch="UniformToFill"/>
+                                                        </Border>
+                                                        <TextBlock Text="Light" FontFamily="{DynamicResource BodyFont}" FontSize="10.5" HorizontalAlignment="Center" Margin="0,4,0,1" Foreground="{DynamicResource TextSecondary}"/>
+                                                    </StackPanel>
+                                                </RadioButton>
+                                            </UniformGrid>
+                                            <Grid Margin="0,4,0,0">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="44"/>
+                                                    <ColumnDefinition Width="*"/>
+                                                    <ColumnDefinition Width="44"/>
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock Text="Dim" Style="{StaticResource SettingsLabel}" VerticalAlignment="Center"/>
+                                                <Slider x:Name="DimSlider" Grid.Column="1" Style="{StaticResource SpaceSlider}" Minimum="0" Maximum="100" Value="50" ValueChanged="DimSlider_ValueChanged"/>
+                                                <TextBlock x:Name="DimValueText" Grid.Column="2" Text="50%" TextAlignment="Right" FontFamily="{DynamicResource BodyFont}" FontSize="11" Foreground="{DynamicResource TextSecondary}" VerticalAlignment="Center"/>
+                                            </Grid>
+                                            <Grid Margin="0,8,0,0">
+                                                <TextBlock Text="Frosted panels" Style="{StaticResource SettingsLabel}" VerticalAlignment="Center"/>
+                                                <CheckBox x:Name="FrostedToggle" HorizontalAlignment="Right" Style="{StaticResource ToggleSwitch}" Checked="Option_Changed" Unchecked="Option_Changed"/>
+                                            </Grid>
+                                        </StackPanel>
+                                    </Border>
+
+                                    <Border Style="{StaticResource SettingsCard}" Margin="0,10,0,0">
+                                        <StackPanel>
+                                            <TextBlock Text="Editor" Style="{StaticResource SettingsTitle}" Margin="0,0,0,10"/>
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="64"/>
+                                                    <ColumnDefinition Width="*"/>
+                                                    <ColumnDefinition Width="56"/>
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock Text="Font size" Style="{StaticResource SettingsLabel}" VerticalAlignment="Center"/>
+                                                <Slider x:Name="EditorFontSlider" Grid.Column="1" Style="{StaticResource SpaceSlider}" Minimum="10" Maximum="22"
+                                                        TickFrequency="1" IsSnapToTickEnabled="True" Value="12" ValueChanged="EditorFontSlider_ValueChanged"/>
+                                                <TextBlock x:Name="EditorFontValueText" Grid.Column="2" Text="12 DIP" TextAlignment="Right" FontFamily="{DynamicResource BodyFont}" FontSize="11"
+                                                           Foreground="{DynamicResource TextSecondary}" VerticalAlignment="Center"/>
+                                            </Grid>
+                                            <Grid Margin="0,8,0,0">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="64"/>
+                                                    <ColumnDefinition Width="*"/>
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock Text="Code font" Style="{StaticResource SettingsLabel}" VerticalAlignment="Center"/>
+                                                <ComboBox x:Name="CodeFontBox" Grid.Column="1" HorizontalAlignment="Right" Width="144" Style="{StaticResource SpaceComboBox}" SelectionChanged="Option_Changed">
+                                                    <ComboBoxItem Content="Consolas" Tag="Consolas"/>
+                                                    <ComboBoxItem Content="Courier New" Tag="Courier New"/>
+                                                    <ComboBoxItem Content="Lucida Console" Tag="Lucida Console"/>
+                                                </ComboBox>
+                                            </Grid>
+                                            <Grid Margin="0,8,0,0">
+                                                <TextBlock Text="Wrap long lines" Style="{StaticResource SettingsLabel}" VerticalAlignment="Center"/>
+                                                <CheckBox x:Name="WrapLinesToggle" HorizontalAlignment="Right" Style="{StaticResource ToggleSwitch}" Checked="Option_Changed" Unchecked="Option_Changed"/>
+                                            </Grid>
+                                        </StackPanel>
+                                    </Border>
+
+                                    <Border Style="{StaticResource SettingsCard}" Margin="0,10,0,0">
+                                        <StackPanel>
+                                            <TextBlock Text="Processes" Style="{StaticResource SettingsTitle}" Margin="0,0,0,10"/>
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*"/>
+                                                    <ColumnDefinition Width="*"/>
+                                                </Grid.ColumnDefinitions>
+                                                <Button x:Name="KillRobloxBtn" Style="{StaticResource DangerActionButton}" Content="KILL ROBLOX" Height="34" Margin="0,0,5,0" Click="KillRobloxBtn_Click"/>
+                                                <Button x:Name="KillHaumeaBtn" Grid.Column="1" Style="{StaticResource DangerActionButton}" Content="KILL HAUMEA" Height="34" Margin="5,0,0,0" Click="KillHaumeaBtn_Click"/>
+                                            </Grid>
+                                        </StackPanel>
+                                    </Border>
+
+                                    <Button x:Name="ApplyOptionsBtn" Style="{StaticResource PrimaryButton}" Content="APPLY OPTIONS" HorizontalAlignment="Right"
+                                            Height="36" MinWidth="156" Margin="0,12,0,0" Click="ApplyOptionsBtn_Click"/>
+
+                                    <!-- Engine, folders and license -->
+                                    <Border Style="{StaticResource SettingsCard}" Margin="0,12,0,0">
+                                        <StackPanel>
+                                            <TextBlock Text="Engine" Style="{StaticResource SettingsTitle}" Margin="0,0,0,8"/>
+                                            <TextBlock Text="Interpreter used to run the engine. Use auto to discover the local Python install." Style="{StaticResource SettingsLabel}" TextWrapping="Wrap"/>
+                                            <Grid Margin="0,8,0,0">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*"/>
+                                                    <ColumnDefinition Width="Auto"/>
+                                                    <ColumnDefinition Width="Auto"/>
+                                                </Grid.ColumnDefinitions>
+                                                <TextBox x:Name="PythonPathBox" Style="{StaticResource SpaceTextBox}" Height="32" VerticalAlignment="Center"/>
+                                                <Button Grid.Column="1" Style="{StaticResource GhostButton}" Content="Auto" Click="PythonAutoBtn_Click" Height="32" Margin="6,0,0,0"/>
+                                                <Button Grid.Column="2" Style="{StaticResource GhostButton}" Content="Test" Click="PythonTestBtn_Click" Height="32" Margin="6,0,0,0"/>
+                                            </Grid>
+                                            <TextBlock x:Name="PythonResolvedText" Text="Resolved: —" FontFamily="{DynamicResource MonoFontFamily}" FontSize="10"
+                                                       Foreground="{DynamicResource TextSecondary}" Margin="0,7,0,0" TextWrapping="Wrap"/>
+                                            <TextBlock x:Name="PythonTestText" Text="" FontFamily="{DynamicResource BodyFont}" FontSize="10" Margin="0,3,0,0"/>
+                                            <Grid Margin="0,10,0,0">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="150"/>
+                                                    <ColumnDefinition Width="*"/>
+                                                </Grid.ColumnDefinitions>
+                                                <StackPanel>
+                                                    <TextBlock Text="Script timeout (s)" Style="{StaticResource SettingsLabel}"/>
+                                                    <TextBox x:Name="TimeoutBox" Style="{StaticResource SpaceTextBox}" Height="32" Margin="0,6,0,0" Width="104" HorizontalAlignment="Left"/>
+                                                </StackPanel>
+                                                <StackPanel Grid.Column="1" Margin="12,0,0,0">
+                                                    <TextBlock Text="Dock" Style="{StaticResource SettingsLabel}"/>
+                                                    <CheckBox x:Name="AutoDockBox" Style="{StaticResource SpaceCheckBox}" Content="Auto-dock the first Roblox instance on startup" Margin="0,8,0,0"/>
+                                                </StackPanel>
+                                            </Grid>
+                                            <TextBlock Text="ENGINE DIRECTORY" Style="{StaticResource SectionLabel}" Margin="0,10,0,0"/>
+                                            <TextBlock x:Name="EngineDirText" Text="—" FontFamily="{DynamicResource MonoFontFamily}" FontSize="10"
+                                                       Foreground="{DynamicResource TextSecondary}" Margin="0,2,0,0" TextWrapping="Wrap"/>
+                                            <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
+                                                <Button x:Name="SaveConfigBtn" Style="{StaticResource AccentGhostButton}" Content="Save engine settings" Click="SaveConfigBtn_Click" Height="30"/>
+                                                <TextBlock x:Name="ConfigSavedText" Text="" Margin="10,0,0,0" FontFamily="{DynamicResource BodyFont}" FontSize="10" VerticalAlignment="Center"/>
+                                                <Button Style="{StaticResource GhostButton}" Content="Scripts folder" Click="BeltOpenFolderBtn_Click" Height="30" Margin="10,0,0,0"/>
+                                                <Button Style="{StaticResource GhostButton}" Content="Data folder" Click="OpenDataFolderBtn_Click" Height="30" Margin="6,0,0,0"/>
                                             </StackPanel>
-                                        </Grid>
-                                        <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
-                                            <Button x:Name="SaveConfigBtn" Style="{StaticResource AccentGhostButton}" Content="Save settings" Click="SaveConfigBtn_Click" Height="30"/>
-                                            <TextBlock x:Name="ConfigSavedText" Text="" Margin="10,0,0,0" FontFamily="{StaticResource BodyFont}" FontSize="10"
-                                                       Foreground="{StaticResource SuccessBrush}" VerticalAlignment="Center"/>
+                                            <TextBlock x:Name="DataDirText" Text="—" FontFamily="{DynamicResource MonoFontFamily}" FontSize="10"
+                                                       Foreground="{DynamicResource TextSecondary}" Margin="0,8,0,0" TextWrapping="Wrap"/>
+                                            <Border Height="1" Background="{DynamicResource PanelBorderSoft}" Margin="0,12,0,10"/>
+                                            <TextBlock Text="License" Style="{StaticResource SettingsTitle}"/>
+                                            <TextBlock x:Name="LicenseKeyText" Text="—" FontFamily="{DynamicResource MonoFontFamily}" FontSize="12"
+                                                       Foreground="{DynamicResource AccentCyan}" Margin="0,6,0,0"/>
+                                            <TextBlock x:Name="LicenseMetaText" Text="" FontFamily="{DynamicResource BodyFont}" FontSize="10.5"
+                                                       Foreground="{DynamicResource TextSecondary}" Margin="0,4,0,0" TextWrapping="Wrap"/>
+                                            <TextBlock x:Name="LicenseMachineText" Text="" FontFamily="{DynamicResource MonoFontFamily}" FontSize="9.5"
+                                                       Foreground="{DynamicResource TextSecondary}" Margin="0,4,0,0" TextWrapping="Wrap"/>
+                                            <Button x:Name="LicenseSignOutBtn" Style="{StaticResource GhostButton}" Content="Sign out" Click="LockLicenseBtn_Click" Height="30"
+                                                    HorizontalAlignment="Left" Margin="0,10,0,0"/>
                                         </StackPanel>
-                                    </StackPanel>
-                                </Border>
-
-                                <Border Style="{StaticResource Card}" Padding="16,14" Margin="0,10,0,0">
-                                    <StackPanel>
-                                        <TextBlock Text="LICENSE" Style="{StaticResource SectionLabel}"/>
-                                        <TextBlock x:Name="LicenseKeyText" Text="—" FontFamily="{StaticResource MonoFontFamily}" FontSize="12"
-                                                   Foreground="{StaticResource AccentCyan}" Margin="0,6,0,0"/>
-                                        <TextBlock x:Name="LicenseMetaText" Text="" FontFamily="{StaticResource BodyFont}" FontSize="10.5"
-                                                   Foreground="{StaticResource TextSecondary}" Margin="0,4,0,0" TextWrapping="Wrap"/>
-                                        <TextBlock x:Name="LicenseMachineText" Text="" FontFamily="{StaticResource MonoFontFamily}" FontSize="9.5"
-                                                   Foreground="{StaticResource TextSecondary}" Margin="0,4,0,0" TextWrapping="Wrap"/>
-                                        <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
-                                            <Button x:Name="LicenseSignOutBtn" Style="{StaticResource GhostButton}" Content="Sign out" Click="LockLicenseBtn_Click" Height="30"/>
-                                        </StackPanel>
-                                    </StackPanel>
-                                </Border>
-
-                                <Border Style="{StaticResource Card}" Padding="16,14" Margin="0,10,0,0">
-                                    <StackPanel>
-                                        <TextBlock Text="FOLDERS" Style="{StaticResource SectionLabel}"/>
-                                        <TextBlock x:Name="DataDirText" Text="—" FontFamily="{StaticResource MonoFontFamily}" FontSize="10"
-                                                   Foreground="{StaticResource TextSecondary}" Margin="0,6,0,0" TextWrapping="Wrap"/>
-                                        <StackPanel Orientation="Horizontal" Margin="0,9,0,0">
-                                            <Button Style="{StaticResource GhostButton}" Content="Scripts folder" Click="BeltOpenFolderBtn_Click" Height="30" Margin="0,0,6,0"/>
-                                            <Button Style="{StaticResource GhostButton}" Content="Data folder" Click="OpenDataFolderBtn_Click" Height="30"/>
-                                        </StackPanel>
-                                    </StackPanel>
-                                </Border>
-                            </StackPanel>
+                                    </Border>
+                                </StackPanel>
+                            </Grid>
                         </ScrollViewer>
                     </Grid>
+
                 </Grid>
             </Grid>
 
-            <!-- License gate (registry/remote mode): create a Haumea account with a single-use key, sign in, or use a new key after expiry -->
-            <Border x:Name="KeyGateOverlay" Grid.Row="1" Panel.ZIndex="80" Visibility="Visible">
-                <Border.Background>
-                    <RadialGradientBrush GradientOrigin="0.5,0.12" Center="0.5,0.4" RadiusX="0.9" RadiusY="0.95">
-                        <GradientStop Color="#FF161C27" Offset="0"/>
-                        <GradientStop Color="#FF0B0E14" Offset="0.55"/>
-                        <GradientStop Color="#FF080A0F" Offset="1"/>
-                    </RadialGradientBrush>
-                </Border.Background>
+            <!-- License gate (registry/remote mode) -->
+            <Border x:Name="KeyGateOverlay" Grid.Row="1" Panel.ZIndex="80" Visibility="Visible" Background="{DynamicResource GateOverlayBrush}">
                 <Border Style="{StaticResource Card}" Width="452" HorizontalAlignment="Center" VerticalAlignment="Center"
                         Padding="28,24,28,22" CornerRadius="16">
-                    <Border.Effect>
-                        <DropShadowEffect BlurRadius="44" ShadowDepth="0" Color="#FF01030A" Opacity="0.55"/>
-                    </Border.Effect>
                     <StackPanel>
                         <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
-                            <Ellipse Width="7" Height="7" Fill="{StaticResource AccentCyan}" VerticalAlignment="Center" Margin="0,0,8,0"/>
-                            <TextBlock Text="HAUMEA" FontFamily="{StaticResource UiFont}" FontSize="11" FontWeight="SemiBold"
-                                       Foreground="{StaticResource AccentCyan}"/>
+                            <Ellipse Width="7" Height="7" Fill="{DynamicResource AccentCyan}" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                            <TextBlock Text="HAUMEA" FontFamily="{DynamicResource UiFont}" FontSize="11" FontWeight="SemiBold"
+                                       Foreground="{DynamicResource AccentCyan}"/>
                         </StackPanel>
-                        <TextBlock x:Name="GateTitleText" Text="CREATE ACCOUNT" FontFamily="{StaticResource UiFont}" FontSize="22" FontWeight="SemiBold"
-                                   Foreground="{StaticResource TextPrimary}" HorizontalAlignment="Center" Margin="0,8,0,0"/>
+                        <TextBlock x:Name="GateTitleText" Text="CREATE ACCOUNT" FontFamily="{DynamicResource UiFont}" FontSize="22" FontWeight="SemiBold"
+                                   Foreground="{DynamicResource TextPrimary}" HorizontalAlignment="Center" Margin="0,8,0,0"/>
 
-                        <Border Background="{StaticResource ControlBrush}" BorderBrush="{StaticResource PanelBorderBrush}" BorderThickness="1" CornerRadius="10" Padding="4" Margin="0,16,0,0">
+                        <Border Background="{DynamicResource ControlBrush}" BorderBrush="{DynamicResource PanelBorderBrush}" BorderThickness="1" CornerRadius="10" Padding="4" Margin="0,16,0,0">
                             <Grid x:Name="GateTabGrid">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*"/>
@@ -1291,11 +1521,11 @@
                                          KeyDown="GateField_KeyDown"/>
                             <Grid Margin="1,12,0,0">
                                 <TextBlock Text="LICENSE KEY" Style="{StaticResource GateFieldLabel}" Margin="0"/>
-                                <TextBlock Text="SINGLE-USE" FontFamily="{StaticResource UiFont}" FontSize="9.5" FontWeight="SemiBold"
-                                           Foreground="{StaticResource AccentCyan}" HorizontalAlignment="Right" Opacity="0.8"/>
+                                <TextBlock Text="SINGLE-USE" FontFamily="{DynamicResource UiFont}" FontSize="9.5" FontWeight="SemiBold"
+                                           Foreground="{DynamicResource AccentCyan}" HorizontalAlignment="Right" Opacity="0.8"/>
                             </Grid>
                             <TextBox x:Name="KeyInputBox" Style="{StaticResource SpaceTextBox}" Height="44" Margin="0,6,0,0"
-                                     FontFamily="{StaticResource MonoFontFamily}" FontSize="17" Padding="12,0"
+                                     FontFamily="{DynamicResource MonoFontFamily}" FontSize="17" Padding="12,0"
                                      TextAlignment="Center" CharacterCasing="Upper" MaxLength="40"
                                      VerticalContentAlignment="Center"
                                      TextChanged="KeyInputBox_TextChanged" KeyDown="GateField_KeyDown"/>
@@ -1315,50 +1545,78 @@
 
                         <!-- Existing account whose key stopped working: warning + new key -->
                         <StackPanel x:Name="GateRenewPanel" Margin="0,16,0,0" Visibility="Collapsed">
-                            <Border x:Name="GateRenewWarningBox" Background="#1FF07A93" BorderBrush="#4DF07A93" BorderThickness="1"
+                            <Border x:Name="GateRenewWarningBox" Background="{DynamicResource DangerSoftBrush}" BorderBrush="{DynamicResource DangerBorderBrush}" BorderThickness="1"
                                     CornerRadius="8" Padding="10,8">
                                 <TextBlock x:Name="GateRenewWarningText" Text="Your old key has expired. Enter a new key to continue."
-                                           FontFamily="{StaticResource BodyFont}" FontSize="11.5" Foreground="#FFF3B4C4"
+                                           FontFamily="{DynamicResource BodyFont}" FontSize="11.5" Foreground="{DynamicResource ErrorTextBrush}"
                                            TextAlignment="Center" TextWrapping="Wrap"/>
                             </Border>
                             <Grid Margin="1,12,0,0">
                                 <TextBlock Text="ACCOUNT" Style="{StaticResource GateFieldLabel}" Margin="0"/>
-                                <TextBlock x:Name="GateRenewAccountText" Text="" FontFamily="{StaticResource UiFont}" FontSize="13" FontWeight="SemiBold"
-                                           Foreground="{StaticResource TextSecondary}" HorizontalAlignment="Right"/>
+                                <TextBlock x:Name="GateRenewAccountText" Text="" FontFamily="{DynamicResource UiFont}" FontSize="13" FontWeight="SemiBold"
+                                           Foreground="{DynamicResource TextSecondary}" HorizontalAlignment="Right"/>
                             </Grid>
                             <Grid Margin="1,12,0,0">
                                 <TextBlock Text="NEW KEY" Style="{StaticResource GateFieldLabel}" Margin="0"/>
-                                <TextBlock Text="SINGLE-USE" FontFamily="{StaticResource UiFont}" FontSize="9.5" FontWeight="SemiBold"
-                                           Foreground="{StaticResource AccentCyan}" HorizontalAlignment="Right" Opacity="0.8"/>
+                                <TextBlock Text="SINGLE-USE" FontFamily="{DynamicResource UiFont}" FontSize="9.5" FontWeight="SemiBold"
+                                           Foreground="{DynamicResource AccentCyan}" HorizontalAlignment="Right" Opacity="0.8"/>
                             </Grid>
                             <TextBox x:Name="RenewKeyInputBox" Style="{StaticResource SpaceTextBox}" Height="44" Margin="0,6,0,0"
-                                     FontFamily="{StaticResource MonoFontFamily}" FontSize="17" Padding="12,0"
+                                     FontFamily="{DynamicResource MonoFontFamily}" FontSize="17" Padding="12,0"
                                      TextAlignment="Center" CharacterCasing="Upper" MaxLength="40"
                                      VerticalContentAlignment="Center"
                                      TextChanged="KeyInputBox_TextChanged" KeyDown="GateField_KeyDown"/>
                         </StackPanel>
 
                         <TextBlock x:Name="GateMessageText" Text="Create your account with a license key"
-                                   FontFamily="{StaticResource BodyFont}" FontSize="11" Foreground="{StaticResource TextSecondary}"
+                                   FontFamily="{DynamicResource BodyFont}" FontSize="11" Foreground="{DynamicResource TextSecondary}"
                                    Margin="0,12,0,0" TextAlignment="Center" TextWrapping="Wrap" MinHeight="16"/>
                         <Button x:Name="GateActivateBtn" Style="{StaticResource PrimaryButton}" Content="CREATE ACCOUNT"
                                 Height="40" Margin="0,14,0,0" Padding="20,0" Click="GateActivateBtn_Click"/>
                         <TextBox x:Name="GateMachineText" Text="" IsReadOnly="True" IsTabStop="False"
-                                 Background="Transparent" BorderThickness="0" Foreground="{StaticResource TextSecondary}"
-                                 FontFamily="{StaticResource MonoFontFamily}" FontSize="9.5" Margin="0,12,0,0"
+                                 Background="Transparent" BorderThickness="0" Foreground="{DynamicResource TextSecondary}"
+                                 FontFamily="{DynamicResource MonoFontFamily}" FontSize="9.5" Margin="0,12,0,0"
                                  TextAlignment="Center" TextWrapping="Wrap" Padding="0"/>
                     </StackPanel>
                 </Border>
             </Border>
 
+            <!-- In-app confirmation / alert dialog (themed, replaces native MessageBox) -->
+            <Grid x:Name="ConfirmOverlay" Grid.RowSpan="2" Panel.ZIndex="90" Visibility="Collapsed"
+                  Background="{DynamicResource ScrimBrush}">
+                <Border x:Name="ConfirmCard" Width="394" MaxWidth="394" HorizontalAlignment="Center" VerticalAlignment="Center"
+                        Background="{DynamicResource PopupBrush}" BorderBrush="{DynamicResource PanelBorderBrush}" BorderThickness="1"
+                        CornerRadius="14" Padding="22,18,22,16">
+                    <Border.Effect>
+                        <DropShadowEffect BlurRadius="28" ShadowDepth="6" Direction="270" Opacity="0.38" Color="#000000"/>
+                    </Border.Effect>
+                    <StackPanel>
+                        <StackPanel Orientation="Horizontal">
+                            <Ellipse x:Name="ConfirmAccentDot" Width="7" Height="7" Fill="{DynamicResource AccentCyan}" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                            <TextBlock x:Name="ConfirmEyebrow" Text="HAUMEA" FontFamily="{DynamicResource UiFont}" FontSize="10" FontWeight="SemiBold"
+                                       Foreground="{DynamicResource AccentCyan}" VerticalAlignment="Center"/>
+                        </StackPanel>
+                        <TextBlock x:Name="ConfirmTitle" FontFamily="{DynamicResource UiFont}" FontSize="17" FontWeight="SemiBold"
+                                   Foreground="{DynamicResource TextPrimary}" Margin="0,10,0,0" TextWrapping="Wrap"/>
+                        <TextBlock x:Name="ConfirmMessage" FontFamily="{DynamicResource BodyFont}" FontSize="11.5"
+                                   Foreground="{DynamicResource TextSecondary}" Margin="0,7,0,0" TextWrapping="Wrap" LineHeight="18"/>
+                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,18,0,0">
+                            <Button x:Name="ConfirmCancelBtn" Style="{StaticResource GhostButton}" Content="Cancel" Height="32" Padding="14,0" Margin="0,0,6,0"
+                                    Click="ConfirmCancel_Click"/>
+                            <Button x:Name="ConfirmSecondaryBtn" Style="{StaticResource GhostButton}" Content="Discard" Height="32" Padding="14,0" Margin="0,0,6,0"
+                                    Click="ConfirmSecondary_Click"/>
+                            <Button x:Name="ConfirmPrimaryBtn" Style="{StaticResource PrimaryButton}" Content="Save" Height="32" MinWidth="92" Padding="14,0"
+                                    Click="ConfirmPrimary_Click"/>
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
+            </Grid>
+
             <!-- Global toast -->
             <Border x:Name="ToastBar" Grid.RowSpan="2" HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,22" Panel.ZIndex="60"
-                    Background="#F5141922" BorderBrush="{StaticResource ControlBorderBrush}" BorderThickness="1" CornerRadius="9"
+                    Background="{DynamicResource ToastBrush}" BorderBrush="{DynamicResource ToastBorderBrush}" BorderThickness="1" CornerRadius="9"
                     Padding="15,9" Visibility="Collapsed" IsHitTestVisible="False">
-                <Border.Effect>
-                    <DropShadowEffect BlurRadius="18" ShadowDepth="0" Color="#FF01030A" Opacity="0.55"/>
-                </Border.Effect>
-                <TextBlock x:Name="ToastText" Text="" FontFamily="{StaticResource BodyFont}" FontSize="11" Foreground="{StaticResource TextPrimary}"/>
+                <TextBlock x:Name="ToastText" Text="" FontFamily="{DynamicResource BodyFont}" FontSize="11" Foreground="{DynamicResource ToastTextBrush}"/>
             </Border>
         </Grid>
     </Border>

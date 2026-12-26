@@ -5,9 +5,12 @@
 import base64
 import gzip
 import hashlib
+import json
 import os
 import re
 import socket
+import subprocess
+import tempfile
 import threading
 import time
 import urllib.error
@@ -24,6 +27,48 @@ FETCH_TIMEOUT = 12.0
 # Script CDNs reset connections fairly often; each Roblox profile gets several
 # attempts before falling back to the next one.
 RETRY_ATTEMPTS = 4
+
+_ENGINE_DIR = os.path.dirname(os.path.abspath(__file__))
+_LUAU_COMPILE = os.path.join(_ENGINE_DIR, "tools", "luau-compile.exe")
+_LUAU_CHECK_CACHE = {}
+
+
+def is_valid_luau(source):
+    """True when the bundled Luau compiler parses `source` as a chunk.
+
+    Loadstring payloads are inlined as raw code inside the generated wrapper.
+    A non-Lua body (HTTP 404 text, HTML error page, probe URL) must not be
+    pasted there: it would blow up as a SyntaxError in the temp wrapper instead
+    of a catchable runtime error.
+    """
+    if not isinstance(source, str):
+        return False
+    if not source.strip():
+        return True
+    key = hashlib.sha256(source.encode("utf-8", "replace")).digest()
+    cached = _LUAU_CHECK_CACHE.get(key)
+    if cached is not None:
+        return cached
+    ok = True
+    if os.path.isfile(_LUAU_COMPILE):
+        fd, path = tempfile.mkstemp(prefix="haumea_syntax_", suffix=".luau")
+        os.close(fd)
+        try:
+            with open(path, "w", encoding="utf-8", newline="\n") as f:
+                f.write(source)
+            r = subprocess.run([_LUAU_COMPILE, "--binary", "-g0", "-O0", path],
+                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                               timeout=60)
+            ok = (r.returncode == 0)
+        except Exception:
+            ok = True
+        finally:
+            try:
+                os.unlink(path)
+            except OSError:
+                pass
+    _LUAU_CHECK_CACHE[key] = ok
+    return ok
 
 
 class Tok:
@@ -248,12 +293,20 @@ def _prefetch_urls(source):
 
     def one(url, key, ev):
         try:
+            use_disk = _http_cacheable(url)
+            if use_disk:
+                cached = _http_disk_get(url)
+                if cached is not None:
+                    _FETCH_MEMO[key] = ("ok", cached)
+                    return
             try:
                 resp = _http_fetch_raw(url)
             except Exception as ex:
                 _FETCH_MEMO[key] = ("err", str(ex))
             else:
                 _FETCH_MEMO[key] = ("ok", resp)
+                if use_disk:
+                    _http_disk_put(url, resp)
         finally:
             ev.set()
             with _FETCH_LOCK:
@@ -282,6 +335,86 @@ _FETCH_MEMO = {}
 _FETCH_INFLIGHT = {}
 _FETCH_LOCK = threading.Lock()
 
+# Disk cache for literal GET URLs (script hosts, CDNs). Each HUD Execute spawns a
+# fresh Python process, so the in-memory memo never survives between runs; this
+# cache does, and cuts the 4-5s of host fetch on repeated launches of the same
+# script. Only successful GETs are stored; POSTs (key/session handshakes) never.
+_HTTP_DISK_TTL = 180.0
+_HTTP_DISK_MAX_BYTES = 4 * 1024 * 1024
+
+
+def _http_disk_dir():
+    base = os.environ.get("LOCALAPPDATA") or os.path.expanduser("~")
+    d = os.path.join(base, "Haumea", "cache", "http")
+    os.makedirs(d, exist_ok=True)
+    return d
+
+
+def _http_disk_path(url):
+    return os.path.join(_http_disk_dir(), hashlib.sha1(url.encode("utf-8", "replace")).hexdigest() + ".json")
+
+
+def _http_disk_get(url):
+    try:
+        with open(_http_disk_path(url), "r", encoding="utf-8") as f:
+            data = json.load(f)
+        if time.time() - float(data.get("ts", 0)) > _HTTP_DISK_TTL:
+            return None
+        resp = data.get("resp")
+        if isinstance(resp, dict) and resp.get("body") is not None:
+            return resp
+    except Exception:
+        pass
+    return None
+
+
+def _http_disk_put(url, resp):
+    try:
+        if not isinstance(resp, dict):
+            return
+        body = resp.get("body") or ""
+        if len(body) > _HTTP_DISK_MAX_BYTES:
+            return
+        path = _http_disk_path(url)
+        tmp = path + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump({"ts": time.time(), "url": url[:400], "resp": resp}, f)
+        os.replace(tmp, path)
+    except Exception:
+        pass
+
+
+def _is_loopback_url(url):
+    try:
+        host = (urllib.parse.urlsplit(url).hostname or "").lower()
+    except ValueError:
+        return False
+    return host in _LOOPBACK_HOSTS
+
+
+_HTTP_STATIC_HOSTS = ("raw.githubusercontent.com", "games.roblox.com")
+_HEX_IN_PATH_RE = re.compile(r"[0-9a-fA-F]{32,}")
+
+
+def _http_cacheable(url):
+    """Only static GETs go to disk: content-addressed URLs and known static hosts.
+
+    Session-bound loader URLs (e.g. keyed chunk endpoints) change with every
+    handshake; replaying an old body breaks their integrity check, so they are
+    always fetched fresh.
+    """
+    if _is_loopback_url(url):
+        return False
+    try:
+        parts = urllib.parse.urlsplit(url)
+        host = (parts.hostname or "").lower()
+        path = parts.path or ""
+    except ValueError:
+        return False
+    if host in _HTTP_STATIC_HOSTS:
+        return True
+    return bool(_HEX_IN_PATH_RE.search(path))
+
 
 def http_fetch(url, method="GET", headers=None, body=None, timeout=FETCH_TIMEOUT):
     if not isinstance(url, str) or not url:
@@ -306,12 +439,20 @@ def http_fetch(url, method="GET", headers=None, body=None, timeout=FETCH_TIMEOUT
             if kind == "ok":
                 return val
             raise FetchError(val)
+    use_disk = mkey[0] == "GET" and _http_cacheable(url)
+    if use_disk:
+        cached = _http_disk_get(url)
+        if cached is not None:
+            _FETCH_MEMO[mkey] = ("ok", cached)
+            return cached
     try:
         resp = _http_fetch_raw(url, method=method, headers=headers, body=body, timeout=timeout)
     except FetchError as ex:
         _FETCH_MEMO[mkey] = ("err", str(ex))
         raise
     _FETCH_MEMO[mkey] = ("ok", resp)
+    if use_disk:
+        _http_disk_put(url, resp)
     return resp
 
 
@@ -1419,6 +1560,10 @@ class Rewriter:
             self.unresolved.add("loadstring")
             return
         code = code.lstrip("\ufeff")
+        if not is_valid_luau(code):
+            self.notes.append("loadstring source is not valid Luau (%d bytes); not inlined" % len(code))
+            self.unresolved.add("loadstring")
+            return
         if self.depth < 4:
             inner, meta = preprocess(code, self.depth + 1)
             self.fetches += meta["fetches"]
@@ -1727,6 +1872,38 @@ _DYNAMIC_MARKERS = (
 )
 
 
+_GAME_ID_RE = re.compile(
+    r'GameId[^\n]{0,160}?["\'](\d{6,16})["\']|["\'](\d{6,16})["\'][^\n]{0,160}?GameId')
+_ROOT_PLACE_CACHE = {}
+
+
+def _script_game_id(*texts):
+    """Universe id a loader gate compares against game.GameId, if literal."""
+    for text in texts:
+        if not text:
+            continue
+        m = _GAME_ID_RE.search(text)
+        if m:
+            return int(m.group(1) or m.group(2))
+    return None
+
+
+def _root_place_for_game(game_id):
+    """Roblox root place id for a universe id (LuaGuard verifies placeId)."""
+    if game_id in _ROOT_PLACE_CACHE:
+        return _ROOT_PLACE_CACHE[game_id]
+    place_id = None
+    try:
+        resp = http_fetch("https://games.roblox.com/v1/games?universeIds=%d" % game_id)
+        data = json.loads(resp.get("body") or "{}").get("data") or []
+        if data and data[0].get("rootPlaceId"):
+            place_id = int(data[0]["rootPlaceId"])
+    except Exception:
+        place_id = None
+    _ROOT_PLACE_CACHE[game_id] = place_id
+    return place_id
+
+
 def _needs_hostvm(out, meta):
     if meta.get("unresolved") or meta.get("failed"):
         return True
@@ -1758,6 +1935,25 @@ def _payload_inlined(payload, out):
     return bool(probe) and ("(function(...)\n" + probe) in out
 
 
+def _ls_inlined(src_norm, out_norm):
+    """True only when a loadstring chunk sits inside an exec wrapper in `out`.
+
+    A loader can keep the real script as a plain long string (`a=[===[...]===]`)
+    and call `loadstring(a)` at runtime. The text then appears in `out` even
+    though it was never inlined as executed code. Statically inlined chunks are
+    always wrapped as `(function(...)\n<chunk>\nend)` by _handle_loadstring.
+    """
+    marker = "(function(...)\n"
+    start = 0
+    while True:
+        i = out_norm.find(src_norm, start)
+        if i < 0:
+            return False
+        if i >= len(marker) and out_norm[i - len(marker):i] == marker:
+            return True
+        start = i + 1
+
+
 def _collect_runtime_maps(res, out):
     """Pick runtime HTTP responses / loadstring chunks not already inlined in `out`."""
     import hostvm
@@ -1768,12 +1964,20 @@ def _collect_runtime_maps(res, out):
     for s in res.get("sources") or []:
         if not s or not s.strip() or hostvm.is_analytics_source(s):
             continue
+        if hostvm.is_probe_source(s):
+            continue
         if s in seen:
             continue
         s_norm = s.replace("\r\n", "\n").replace("\r", "\n")
         # Obfuscated chunks often share the same header; only skip a chunk when
-        # the whole source is already present in the statically rewritten output.
-        if len(s_norm) >= 64 and s_norm in out_norm:
+        # it is already present in the output as executed code, not when the
+        # same text is only embedded as a string literal for a runtime call.
+        if len(s_norm) >= 64 and _ls_inlined(s_norm, out_norm):
+            continue
+        # Chunks are embedded into the prelude as function bodies. Only keep
+        # sources the Luau compiler accepts; error bodies (e.g. "404: Not
+        # Found") passed to loadstring must not become raw code in the wrapper.
+        if not is_valid_luau(s_norm):
             continue
         if ls_total + len(s) > 4 * 1024 * 1024:
             continue
@@ -1785,6 +1989,8 @@ def _collect_runtime_maps(res, out):
     http_total = 0
     for e in res.get("response_log") or []:
         body = e.get("resp_body") or ""
+        if hostvm.is_probe_source(body):
+            continue
         sig = (e.get("method"), e.get("url"), e.get("body"))
         if sig in http_seen:
             continue
@@ -1855,7 +2061,17 @@ def _preprocess_with_hostvm(source, out, meta, depth):
         import hostvm
         if not hostvm.available():
             return out, meta
-        res = hostvm.resolve(source, budget=_HOSTVM_BUDGET)
+        # Loader gates compare game.GameId against a literal universe id and
+        # LuaGuard validates game.PlaceId on delivery; emulate the matching game.
+        resolve_kwargs = {}
+        gid = _script_game_id(out, source)
+        if gid is not None:
+            pid = _root_place_for_game(gid)
+            if pid:
+                resolve_kwargs["game_id"] = gid
+                resolve_kwargs["place_id"] = pid
+                meta["notes"].append("hostvm game id %d place id %d" % (gid, pid))
+        res = hostvm.resolve(source, budget=_HOSTVM_BUDGET, **resolve_kwargs)
     except Exception as ex:
         meta["notes"].append("hostvm skipped: %s" % str(ex)[:180])
         return out, meta
@@ -1877,6 +2093,11 @@ def _preprocess_with_hostvm(source, out, meta, depth):
         meta["runtime_http"] = http_entries
         meta["notes"].append("runtime http map: %d response(s)" % len(http_entries))
     cand = res.get("source")
+    if cand and not is_valid_luau(cand):
+        meta["notes"].append(
+            "hostvm payload is not valid Luau (%d bytes, chunk #%s); not inlined" % (
+                len(cand), res.get("index")))
+        return out, meta
     if not cand:
         return out, meta
     idx = res.get("index")
@@ -1941,9 +2162,61 @@ def _preprocess_with_hostvm(source, out, meta, depth):
     return c_out, merged
 
 
+_PRE_DISK_TTL = 600.0
+_PRE_DISK_VERSION = "haumea-pre-v2"
+
+
+def _pre_disk_dir():
+    base = os.environ.get("LOCALAPPDATA") or os.path.expanduser("~")
+    d = os.path.join(base, "Haumea", "cache", "preprocess")
+    os.makedirs(d, exist_ok=True)
+    return d
+
+
+def _pre_disk_path(source):
+    h = hashlib.sha256()
+    h.update(_PRE_DISK_VERSION.encode("ascii"))
+    h.update(b"|")
+    h.update(source.encode("utf-8", "replace"))
+    return os.path.join(_pre_disk_dir(), h.hexdigest() + ".json")
+
+
+def _pre_disk_get(source):
+    if os.environ.get("HAUMEA_NO_PRE_CACHE"):
+        return None
+    try:
+        with open(_pre_disk_path(source), "r", encoding="utf-8") as f:
+            data = json.load(f)
+        if time.time() - float(data.get("ts", 0)) > _PRE_DISK_TTL:
+            return None
+        out = data.get("out")
+        meta = data.get("meta")
+        if isinstance(out, str) and isinstance(meta, dict):
+            return out, meta
+    except Exception:
+        pass
+    return None
+
+
+def _pre_disk_put(source, out, meta):
+    if os.environ.get("HAUMEA_NO_PRE_CACHE"):
+        return
+    try:
+        path = _pre_disk_path(source)
+        tmp = path + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump({"ts": time.time(), "out": out, "meta": meta}, f)
+        os.replace(tmp, path)
+    except Exception:
+        pass
+
+
 def preprocess(source, depth=0):
     if depth == 0:
         _FETCH_MEMO.clear()
+        cached = _pre_disk_get(source)
+        if cached is not None:
+            return cached
     lp = _luaprotect_preprocess(source)
     if lp is not None:
         return lp
@@ -1951,5 +2224,7 @@ def preprocess(source, depth=0):
     out, meta = Rewriter(source, depth=depth).run()
     if depth == 0 and _needs_hostvm(out, meta):
         out, meta = _preprocess_with_hostvm(source, out, meta, depth)
+    if depth == 0:
+        _pre_disk_put(source, out, meta)
     return out, meta
 

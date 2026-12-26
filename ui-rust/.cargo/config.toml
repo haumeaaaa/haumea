@@ -1,0 +1,12 @@
+[build]
+target = "x86_64-pc-windows-msvc"
+target-dir = "D:/HaumeaDev/target"
+
+[target.x86_64-pc-windows-msvc]
+linker = "D:/HaumeaDev/genlibs/lldwrap.exe"
+
+# Precompiled GPUI D3D11 shaders (compiled from gpui_renderer_d3d11 0.3.0
+# src/shaders.hlsl via D3DCompile by D:/HaumeaDev/genlibs/shadercomp.exe;
+# no Windows SDK / fxc.exe on this machine).
+[env]
+GPUI_SHADERS_DIR = "D:/HaumeaDev/genlibs/gpui-shaders"

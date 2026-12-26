@@ -24,6 +24,8 @@ public sealed class PlanetInfo
 
     public bool IsReady => Ready && string.IsNullOrEmpty(Error);
 
+    public bool VersionSupported => RobloxCompat.IsSupported(Version);
+
     public string PidLabel => $"PID {Pid}";
 
     public string SubText
@@ -31,8 +33,8 @@ public sealed class PlanetInfo
         get
         {
             var ver = string.IsNullOrEmpty(Version) ? "version unknown" : "version-" + ShortVersion;
-            var mode = IsTray ? "tray" : HasWindow ? "window" : "headless";
-            return $"{ver} · {mode}";
+            var mode = HasWindow ? "window" : IsTray ? "tray" : "headless";
+            return VersionSupported ? $"{ver} · {mode}" : $"{ver} · unsupported";
         }
     }
 
@@ -41,6 +43,7 @@ public sealed class PlanetInfo
         get
         {
             if (!string.IsNullOrEmpty(Error)) return Error!;
+            if (!VersionSupported) return "ROBLOX UNSUPPORTED";
             if (!Ready) return "NOT PROBED";
             return PoolLeft.HasValue ? $"CORE OK · pool {PoolLeft}" : "CORE OK";
         }
@@ -50,7 +53,7 @@ public sealed class PlanetInfo
     {
         get
         {
-            if (!string.IsNullOrEmpty(Error)) return "#FF7A93";
+            if (!string.IsNullOrEmpty(Error) || !VersionSupported) return "#FF7A93";
             if (IsReady) return "#6EE7B7";
             return "#6476A6";
         }
@@ -96,10 +99,12 @@ public static class PlanetScanner
                 // the instance from the Dock mid-injection.
                 bool hasWindow = RobloxWindow.HasWindow(p.Id);
 
-                // Tray/helper processes (--launch-to-tray) and windowless helpers
-                // without a place are not real game instances; never list them as
-                // "PLACE 0" rows in the dock.
-                if (tray || !hasWindow) continue;
+                // Windowless helpers/tray processes are not real game instances;
+                // never list them as "PLACE 0" rows in the dock. The
+                // --launch-to-tray flag alone cannot discard a process: current
+                // Roblox builds keep it on the process that later owns the visible
+                // game window (WINDOWSCLIENT).
+                if (!hasWindow) continue;
 
                 list.Add(new PlanetInfo
                 {

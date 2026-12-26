@@ -13,7 +13,6 @@ namespace Haumea.Views;
 // highlighting, a synced line-number gutter, auto-indent and 4-space tabs.
 public partial class LuauEditor : UserControl
 {
-    private const double LineHeightPx = 19.0;
     private const int MaxHighlightLines = 6000;
 
     private enum Kind { Text, Comment, String, Number, Keyword, Builtin, Literal, Call, Property }
@@ -47,20 +46,23 @@ public partial class LuauEditor : UserControl
         "gethui", "cloneref", "self", "_G", "shared"
     };
 
-    private static readonly Brush TextBrush = Freeze("#E6EBF3");
-    private static readonly Brush CommentBrush = Freeze("#6B7688");
-    private static readonly Brush StringBrush = Freeze("#9AD8B0");
-    private static readonly Brush NumberBrush = Freeze("#E8B77A");
-    private static readonly Brush KeywordBrush = Freeze("#9FB4FF");
-    private static readonly Brush BuiltinBrush = Freeze("#7CC4FF");
-    private static readonly Brush LiteralBrush = Freeze("#E89AB6");
-    private static readonly Brush CallBrush = Freeze("#8AB6F0");
-    private static readonly Brush PropertyBrush = Freeze("#AAB6CA");
+    private Brush _textBrush = Freeze("#E6EBF3");
+    private Brush _commentBrush = Freeze("#6B7688");
+    private Brush _stringBrush = Freeze("#9AD8B0");
+    private Brush _numberBrush = Freeze("#E8B77A");
+    private Brush _keywordBrush = Freeze("#9FB4FF");
+    private Brush _builtinBrush = Freeze("#7CC4FF");
+    private Brush _literalBrush = Freeze("#E89AB6");
+    private Brush _callBrush = Freeze("#8AB6F0");
+    private Brush _propertyBrush = Freeze("#AAB6CA");
 
     private readonly DispatcherTimer _highlightTimer;
+    private readonly DispatcherTimer _themeTimer;
     private ScrollViewer? _scrollViewer;
     private bool _suppress;
     private bool _hooked;
+    private double _fontSize = 12;
+    private double _lineHeight = 18;
 
     public event EventHandler? ContentChanged;
     public event Action<int, int, int>? CaretInfoChanged;
@@ -73,6 +75,12 @@ public partial class LuauEditor : UserControl
         {
             _highlightTimer.Stop();
             ApplyHighlight();
+        };
+        _themeTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(70) };
+        _themeTimer.Tick += (_, _) =>
+        {
+            _themeTimer.Stop();
+            ApplyThemeFormatting(rebuildHighlight: true);
         };
         Box.TextChanged += (_, _) =>
         {
@@ -88,7 +96,66 @@ public partial class LuauEditor : UserControl
         {
             HookScrollViewer();
             EnsureDocument();
+            ApplyThemeFormatting(rebuildHighlight: false);
         };
+        Services.ThemeService.ThemeChanged += OnThemeChanged;
+        Unloaded += (_, _) => Services.ThemeService.ThemeChanged -= OnThemeChanged;
+    }
+
+    private void OnThemeChanged()
+    {
+        if (!IsLoaded) return;
+        _themeTimer.Stop();
+        _themeTimer.Start();
+    }
+
+    private Brush Res(string key, string fallbackHex)
+    {
+        if (Application.Current?.TryFindResource(key) is Brush b) return b;
+        return Freeze(fallbackHex);
+    }
+
+    private void ApplyThemeFormatting(bool rebuildHighlight)
+    {
+        _textBrush = Res("CodeText", "#E6EBF3");
+        _commentBrush = Res("CodeComment", "#6B7688");
+        _stringBrush = Res("CodeString", "#9AD8B0");
+        _numberBrush = Res("CodeNumber", "#E8B77A");
+        _keywordBrush = Res("CodeKeyword", "#9FB4FF");
+        _builtinBrush = Res("CodeBuiltin", "#7CC4FF");
+        _literalBrush = Res("CodeLiteral", "#E89AB6");
+        _callBrush = Res("CodeCall", "#8AB6F0");
+        _propertyBrush = Res("CodeProperty", "#AAB6CA");
+
+        _fontSize = Services.ThemeService.EditorFontSize;
+        var codeFont = (FontFamily)FindResource("MonoFontFamily");
+        Box.FontFamily = codeFont;
+        if (Box.Document != null) Box.Document.FontFamily = codeFont;
+        Gutter.FontFamily = codeFont;
+        _lineHeight = Math.Round(_fontSize * 1.5, 1);
+        Box.FontSize = _fontSize;
+        Box.Document.FontSize = _fontSize;
+        Gutter.FontSize = _fontSize;
+        Gutter.LineHeight = _lineHeight;
+        foreach (var block in Box.Document.Blocks)
+        {
+            if (block is Paragraph p)
+            {
+                p.LineHeight = _lineHeight;
+                p.FontSize = _fontSize;
+            }
+        }
+        Box.HorizontalScrollBarVisibility = Services.ThemeService.WrapLongLines
+            ? ScrollBarVisibility.Disabled
+            : ScrollBarVisibility.Auto;
+        if (rebuildHighlight)
+            ApplyHighlight();
+        else
+        {
+            var lines = GetPlainText().Split('\n');
+            SetPageWidth(lines);
+            RaiseCaretInfo();
+        }
     }
 
     public string EditorText
@@ -119,6 +186,8 @@ public partial class LuauEditor : UserControl
     private void EnsureDocument()
     {
         if (Box.Document == null) Box.Document = new FlowDocument();
+        Box.Document.SetResourceReference(FlowDocument.FontFamilyProperty, "MonoFontFamily");
+        Box.Document.FontSize = _fontSize;
         if (Box.Document.Blocks.Count == 0)
         {
             Box.Document.Blocks.Add(NewParagraph(new[] { new Token(Kind.Text, "") }));
@@ -263,10 +332,16 @@ public partial class LuauEditor : UserControl
 
     private void SetPageWidth(string[] lines)
     {
+        double viewport = Math.Max(240, Box.ActualWidth - 40);
+        if (Services.ThemeService.WrapLongLines)
+        {
+            Box.Document.PageWidth = viewport;
+            return;
+        }
         int maxLen = 0;
         foreach (var l in lines) if (l.Length > maxLen) maxLen = l.Length;
-        double viewport = Math.Max(240, Box.ActualWidth - 40);
-        Box.Document.PageWidth = Math.Max(viewport, maxLen * 7.9 + 46);
+        double charWidth = _fontSize * 0.61;
+        Box.Document.PageWidth = Math.Max(viewport, maxLen * charWidth + 46);
     }
 
     private Paragraph NewParagraph(IEnumerable<Token> tokens, bool style = true)
@@ -274,7 +349,7 @@ public partial class LuauEditor : UserControl
         var p = new Paragraph
         {
             Margin = new Thickness(0),
-            LineHeight = LineHeightPx,
+            LineHeight = _lineHeight,
             LineStackingStrategy = LineStackingStrategy.BlockLineHeight
         };
         bool any = false;
@@ -287,30 +362,30 @@ public partial class LuauEditor : UserControl
                 p.Inlines.Add(MakeRun(t));
             }
         }
-        if (!any) p.Inlines.Add(new Run("") { Foreground = TextBrush });
+        if (!any) p.Inlines.Add(new Run("") { Foreground = _textBrush });
         return p;
     }
 
-    private static Run MakeRun(Token t)
+    private Run MakeRun(Token t)
     {
         var run = new Run(t.Text);
         switch (t.Kind)
         {
             case Kind.Comment:
-                run.Foreground = CommentBrush;
+                run.Foreground = _commentBrush;
                 run.FontStyle = FontStyles.Italic;
                 break;
-            case Kind.String: run.Foreground = StringBrush; break;
-            case Kind.Number: run.Foreground = NumberBrush; break;
+            case Kind.String: run.Foreground = _stringBrush; break;
+            case Kind.Number: run.Foreground = _numberBrush; break;
             case Kind.Keyword:
-                run.Foreground = KeywordBrush;
+                run.Foreground = _keywordBrush;
                 run.FontWeight = FontWeights.SemiBold;
                 break;
-            case Kind.Builtin: run.Foreground = BuiltinBrush; break;
-            case Kind.Literal: run.Foreground = LiteralBrush; break;
-            case Kind.Call: run.Foreground = CallBrush; break;
-            case Kind.Property: run.Foreground = PropertyBrush; break;
-            default: run.Foreground = TextBrush; break;
+            case Kind.Builtin: run.Foreground = _builtinBrush; break;
+            case Kind.Literal: run.Foreground = _literalBrush; break;
+            case Kind.Call: run.Foreground = _callBrush; break;
+            case Kind.Property: run.Foreground = _propertyBrush; break;
+            default: run.Foreground = _textBrush; break;
         }
         return run;
     }
@@ -320,12 +395,12 @@ public partial class LuauEditor : UserControl
         var p = new Paragraph
         {
             Margin = new Thickness(0),
-            LineHeight = LineHeightPx,
+            LineHeight = _lineHeight,
             LineStackingStrategy = LineStackingStrategy.BlockLineHeight
         };
         if (!style || line.Length == 0)
         {
-            p.Inlines.Add(new Run("") { Foreground = TextBrush });
+            p.Inlines.Add(new Run("") { Foreground = _textBrush });
             return p;
         }
 
@@ -336,7 +411,7 @@ public partial class LuauEditor : UserControl
             if (m.Index > last)
             {
                 string gap = line[last..m.Index];
-                p.Inlines.Add(new Run(gap) { Foreground = TextBrush });
+                p.Inlines.Add(new Run(gap) { Foreground = _textBrush });
                 if (!string.IsNullOrWhiteSpace(gap))
                 {
                     char c = gap.TrimEnd()[^1];
@@ -397,11 +472,11 @@ public partial class LuauEditor : UserControl
 
         if (last < line.Length)
         {
-            p.Inlines.Add(new Run(line[last..]) { Foreground = TextBrush });
+            p.Inlines.Add(new Run(line[last..]) { Foreground = _textBrush });
         }
         if (p.Inlines.Count == 0)
         {
-            p.Inlines.Add(new Run("") { Foreground = TextBrush });
+            p.Inlines.Add(new Run("") { Foreground = _textBrush });
         }
         return p;
     }

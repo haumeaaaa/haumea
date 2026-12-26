@@ -1,0 +1,16 @@
+{
+  "schema": 1,
+  "updated": "2026-12-26",
+  "latest_checked": {
+    "player_version": "0.751.0.7511605",
+    "client_version_upload": "version-52ce6b53b208434f"
+  },
+  "supported": [
+    {
+      "client_version_upload": "version-52ce6b53b208434f",
+      "player_version": "0.751.0.7511605",
+      "verified": "2026-12-26",
+      "sunc": "86/86"
+    }
+  ]
+}

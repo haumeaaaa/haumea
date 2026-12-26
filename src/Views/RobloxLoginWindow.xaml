@@ -4,9 +4,9 @@
         xmlns:wv2="clr-namespace:Microsoft.Web.WebView2.Wpf;assembly=Microsoft.Web.WebView2.Wpf"
         Title="Add Roblox account" Icon="pack://application:,,,/Haumea;component/Assets/haumea.ico" Width="600" Height="760" MinWidth="520" MinHeight="620"
         WindowStyle="None" ResizeMode="NoResize" WindowStartupLocation="CenterOwner" ShowInTaskbar="False"
-        Background="#FF0B0E14" Foreground="{StaticResource TextPrimary}" FontFamily="{StaticResource BodyFont}"
+        Background="{DynamicResource ControlBrush}" Foreground="{DynamicResource TextPrimary}" FontFamily="{DynamicResource BodyFont}"
         Loaded="Window_Loaded" Closed="Window_Closed">
-    <Border BorderBrush="{StaticResource PanelBorderBrush}" BorderThickness="1" Background="#FF0B0E14">
+    <Border BorderBrush="{DynamicResource PanelBorderBrush}" BorderThickness="1" Background="{DynamicResource ControlBrush}">
         <Grid>
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto"/>
@@ -15,18 +15,18 @@
             </Grid.RowDefinitions>
 
             <!-- Chrome -->
-            <Border Grid.Row="0" Height="46" Background="{StaticResource TitleBarBrush}" MouseLeftButtonDown="TitleBar_MouseLeftButtonDown">
+            <Border Grid.Row="0" Height="46" Background="{DynamicResource TitleBarBrush}" MouseLeftButtonDown="TitleBar_MouseLeftButtonDown">
                 <Grid Margin="16,0,8,0">
                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                        <Border Width="26" Height="26" CornerRadius="13" Background="#FF1B2740" BorderBrush="#FF33496A" BorderThickness="1">
-                            <TextBlock Text="&#xE77B;" FontFamily="{StaticResource GlyphFont}" FontSize="12" Foreground="{StaticResource AccentCyan}"
+                        <Border Width="26" Height="26" CornerRadius="13" Background="{DynamicResource PanelBrushSoft}" BorderBrush="{DynamicResource ControlBorderBrush}" BorderThickness="1">
+                            <TextBlock Text="&#xE77B;" FontFamily="{StaticResource GlyphFont}" FontSize="12" Foreground="{DynamicResource AccentCyan}"
                                        HorizontalAlignment="Center" VerticalAlignment="Center"/>
                         </Border>
                         <StackPanel Margin="10,0,0,0" VerticalAlignment="Center">
-                            <TextBlock Text="ADD ROBLOX ACCOUNT" FontFamily="{StaticResource MonoFontFamily}" FontSize="11" FontWeight="SemiBold"
-                                       Foreground="{StaticResource TextPrimary}"/>
-                            <TextBlock Text="Sign in once — Haumea keeps the session on this PC" FontFamily="{StaticResource BodyFont}" FontSize="9.5"
-                                       Foreground="{StaticResource TextMuted}" Margin="0,1,0,0"/>
+                            <TextBlock Text="ADD ROBLOX ACCOUNT" FontFamily="{DynamicResource MonoFontFamily}" FontSize="11" FontWeight="SemiBold"
+                                       Foreground="{DynamicResource TextPrimary}"/>
+                            <TextBlock Text="Sign in once — Haumea keeps the session on this PC" FontFamily="{DynamicResource BodyFont}" FontSize="9.5"
+                                       Foreground="{DynamicResource TextMuted}" Margin="0,1,0,0"/>
                         </StackPanel>
                     </StackPanel>
                     <Button Style="{StaticResource WindowCloseBtn}" Content="&#xE8BB;" HorizontalAlignment="Right" VerticalAlignment="Center"
@@ -35,39 +35,39 @@
             </Border>
 
             <!-- Embedded Roblox sign-in -->
-            <Grid Grid.Row="1" Background="#FF0E1118">
+            <Grid Grid.Row="1" Background="{DynamicResource OutputBgBrush}">
                 <wv2:WebView2 x:Name="Browser" Visibility="Collapsed" NavigationCompleted="Browser_NavigationCompleted"/>
-                <Border x:Name="BrowserOverlay" Background="#FF0E1118">
+                <Border x:Name="BrowserOverlay" Background="{DynamicResource OutputBgBrush}">
                     <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="380">
-                        <TextBlock x:Name="BrowserStatusText" Text="Loading Roblox sign-in…" FontFamily="{StaticResource UiFont}" FontSize="13"
-                                   FontWeight="SemiBold" Foreground="{StaticResource TextPrimary}" HorizontalAlignment="Center"
+                        <TextBlock x:Name="BrowserStatusText" Text="Loading Roblox sign-in…" FontFamily="{DynamicResource UiFont}" FontSize="13"
+                                   FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}" HorizontalAlignment="Center"
                                    TextAlignment="Center" TextWrapping="Wrap"/>
                         <TextBlock x:Name="BrowserSubText" Text="Use the Roblox page to sign in with the account you want to run in parallel."
-                                   FontFamily="{StaticResource BodyFont}" FontSize="10.5" Foreground="{StaticResource TextMuted}"
+                                   FontFamily="{DynamicResource BodyFont}" FontSize="10.5" Foreground="{DynamicResource TextMuted}"
                                    Margin="0,6,0,0" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap"/>
                     </StackPanel>
                 </Border>
             </Grid>
 
             <!-- Fallback + status -->
-            <Border Grid.Row="2" Background="{StaticResource PanelBrushSoft}" BorderBrush="{StaticResource PanelBorderSoft}" BorderThickness="0,1,0,0" Padding="16,12">
+            <Border Grid.Row="2" Background="{DynamicResource PanelBrushSoft}" BorderBrush="{DynamicResource PanelBorderSoft}" BorderThickness="0,1,0,0" Padding="16,12">
                 <StackPanel>
-                    <TextBlock x:Name="StatusText" Text="Waiting for sign-in…" FontFamily="{StaticResource BodyFont}" FontSize="10.5"
-                               Foreground="{StaticResource AccentCyan}" TextWrapping="Wrap"/>
+                    <TextBlock x:Name="StatusText" Text="Waiting for sign-in…" FontFamily="{DynamicResource BodyFont}" FontSize="10.5"
+                               Foreground="{DynamicResource AccentCyan}" TextWrapping="Wrap"/>
                     <TextBlock Text="The session cookie is stored encrypted with Windows DPAPI and never leaves this machine except to roblox.com."
-                               FontFamily="{StaticResource BodyFont}" FontSize="9.5" Foreground="{StaticResource TextMuted}"
+                               FontFamily="{DynamicResource BodyFont}" FontSize="9.5" Foreground="{DynamicResource TextMuted}"
                                Margin="0,4,0,0" TextWrapping="Wrap"/>
                     <Button x:Name="CookieToggleBtn" Style="{StaticResource GhostButton}" Content="Paste .ROBLOSECURITY cookie instead"
                             Click="CookieToggleBtn_Click" Height="28" HorizontalAlignment="Left" Margin="0,9,0,0"/>
                     <StackPanel x:Name="CookiePanel" Visibility="Collapsed" Margin="0,9,0,0">
                         <TextBox x:Name="CookieBox" Style="{StaticResource SpaceTextBox}" Height="64" Padding="8,6" FontSize="10"
-                                 FontFamily="{StaticResource MonoFontFamily}" AcceptsReturn="False" TextWrapping="Wrap"
+                                 FontFamily="{DynamicResource MonoFontFamily}" AcceptsReturn="False" TextWrapping="Wrap"
                                  VerticalScrollBarVisibility="Auto" ToolTip="Paste the value of the .ROBLOSECURITY cookie"/>
                         <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
                             <Button x:Name="CookieUseBtn" Style="{StaticResource AccentGhostButton}" Content="Use cookie"
                                     Click="CookieUseBtn_Click" Height="28"/>
-                            <TextBlock Text="Value or full Cookie header — only .ROBLOSECURITY is read." FontFamily="{StaticResource BodyFont}" FontSize="9.5"
-                                       Foreground="{StaticResource TextMuted}" VerticalAlignment="Center" Margin="10,0,0,0"/>
+                            <TextBlock Text="Value or full Cookie header — only .ROBLOSECURITY is read." FontFamily="{DynamicResource BodyFont}" FontSize="9.5"
+                                       Foreground="{DynamicResource TextMuted}" VerticalAlignment="Center" Margin="10,0,0,0"/>
                         </StackPanel>
                     </StackPanel>
                 </StackPanel>

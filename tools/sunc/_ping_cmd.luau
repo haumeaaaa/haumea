@@ -1,0 +1,1 @@
+return "pong " .. tostring(os.clock())

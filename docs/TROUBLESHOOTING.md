@@ -36,6 +36,7 @@
 ## Roblox, Inject e Execute
 
 - **Execute bloqueado / `NOT INJECTED`**: execute `Inject` no alvo ativo ou ligue `Auto Inject` no cartão `INJECTION` do Orbit. Trocar de PID no Dock exige novo Inject. O tooltip do botão `Execute` informa o motivo (sem alvo, injetando, PID não injetado).
+- **`roblox_unsupported` / `ROBLOX UNSUPPORTED` / `UNSUPPORTED` no Dock**: a build do Roblox aberta não está em `engine/roblox_compat.json`, ou a versão mais recente publicada do Roblox Player ainda não foi adicionada ao manifesto desta versão do Haumea. Inject, Auto Inject e Execute ficam bloqueados de propósito. Abra o Haumea pelo loader (`HaumeaLoader.exe`) para baixar a release compatível; se não houver release nova, aguarde o dono publicar. Para diagnóstico, rode `python engine\probe.py --pid <pid>` e confira `client_version`, `supported_versions` e `latest_roblox` (cache em `<DataDir>\roblox_latest.json`, 10 min; `HAUMEA_ROBLOX_ONLINE=0` desliga a consulta online).
 - **`no_target` / `No fresh injection targets left`**: o pool de alvos da sessão do Roblox acabou. Reinicie o Roblox para renovar.
 - **`roblox_not_ready`**: aguarde o jogo carregar e use `Probe` ou tente novamente.
 - **`attach_failed`**: o processo foi fechado, não pertence ao usuário atual ou está protegido. Reabra o Roblox e verifique no Dock.
@@ -63,7 +64,10 @@
 ## Instalação e inicialização
 
 - **`Haumea.exe` não encontrado pelo instalador**: rode `dotnet publish .\src\Haumea.csproj -c Release -o .\publish` na raiz do repositório antes de `install.ps1`.
+- **Loader não instalado pelo `install.ps1`**: rode `powershell -ExecutionPolicy Bypass -File .\loader\build.ps1` para gerar `HaumeaLoader.exe` na raiz antes do install; sem ele o `install.ps1` avisa e cria atalhos diretos para `Haumea.exe`.
+- **Loader não atualiza / atualização falha**: veja `<DataDir>\loader.log` e `<DataDir>\loader-state.json`. O download só é aplicado se o SHA-256 conferir com o `digest` do asset `Haumea-app-win-x64.zip` no release; falha de rede mantém a instalação existente e avisa. `-Force` força o download mesmo com a mesma tag/digest.
+- **Atalho abre o `Haumea.exe` direto ou some**: os atalhos devem apontar para `<DataDir>\HaumeaLoader.exe`. Rode o loader uma vez (ele se copia para `<DataDir>` e recria os atalhos) ou execute o `HaumeaSetup.exe` novamente.
 - **Arquivos em uso durante a atualização**: feche o Haumea ou deixe o instalador encerrar a instância que está rodando dentro do diretório de destino. Instâncias rodando de outra pasta não são encerradas.
-- **Atalhos não criados**: o instalador avisa e continua. Use `-NoShortcuts` para pular explicitamente ou crie o atalho manualmente apontando para `Haumea.exe`.
+- **Atalhos não criados**: o instalador avisa e continua. Use `-NoShortcuts` para pular explicitamente ou crie o atalho manualmente apontando para `<DataDir>\HaumeaLoader.exe` (ícone pode ser o `app\Haumea.exe`).
 - **`.env` sumiu depois de atualizar**: o instalador espelha `publish/` no diretório do app. Mantenha o `.env` no diretório de dados (`<DataDir>/.env`) ou aponte `HAUMEA_ENV_FILE` para um caminho externo.
 - **Redefinir dados**: com o app fechado, apague `<DataDir>` (ou os arquivos específicos) e recrie os atalhos/scripts. Sem `keys.json` + conta local o gate permanece bloqueado (`CREATE ACCOUNT`).

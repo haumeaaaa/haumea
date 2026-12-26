@@ -10,6 +10,7 @@ if os.path.join(ENGINE, "vendor") not in sys.path:
 
 import kuiper as K
 import namaka as N
+import roblox_compat as RC
 
 BOOTSTRAP_SOURCE = (
     'local __cg = game:GetService("CoreGui")\n'
@@ -41,11 +42,20 @@ def main():
     ready_deadline = time.time() + max(0.5, args.ready_timeout)
     last_err = None
     objects = None
+    gate_checked = False
     while time.time() < ready_deadline:
         K.set_pid(args.pid)
         if not K.h:
             last_err = "cannot open Roblox process %d" % args.pid
             break
+        if not gate_checked:
+            gate_checked = True
+            gate = RC.check_target(handle=K.h)
+            if not gate["ok"]:
+                emit(dict(ok=False, status="roblox_unsupported", pid=args.pid, error=gate["error"],
+                          client_version=gate["client_version"], supported_versions=gate["supported"],
+                          latest_roblox=gate["latest_roblox"], elapsed=round(time.time() - t0, 3)))
+                return 1
         try:
             objects = N.resolve_objects()
             break
@@ -83,7 +93,7 @@ def main():
     try:
         res = N.inject(args.pid, BOOTSTRAP_SOURCE, target["addr"], target_name=target_name,
                        wait_start=min(4.0, max(1.0, args.timeout)), wait_done=args.timeout,
-                       prepared=False)
+                       prepared=False, done_grace=max(1.0, args.timeout))
     except Exception as ex:
         msg = str(ex)
         status = "compile_error" if msg.startswith("luau compile failed") else "executor_error"

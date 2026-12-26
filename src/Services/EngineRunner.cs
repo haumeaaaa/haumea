@@ -13,6 +13,9 @@ public sealed class ProbeResult
     public string? Place { get; set; }
     public int? PoolLeft { get; set; }
     public bool? Session { get; set; }
+    public bool? Supported { get; set; }
+    public string? ClientVersion { get; set; }
+    public string[]? SupportedVersions { get; set; }
     public string? Error { get; set; }
 
     public string Summary()
@@ -49,6 +52,17 @@ public sealed class InjectResult
     public bool TimedOut { get; set; }
     public string RawJson { get; set; } = "";
     public string? Stderr { get; set; }
+}
+
+public sealed class PrepareResult
+{
+    public bool Ok { get; set; }
+    public string Status { get; set; } = "";
+    public string? Error { get; set; }
+    public string? Artifact { get; set; }
+    public double Elapsed { get; set; }
+    public int ExitCode { get; set; }
+    public bool TimedOut { get; set; }
 }
 
 public sealed class EngineResult
@@ -118,6 +132,9 @@ public static class EngineRunner
                 Place = GetString(root, "place") ?? GetString(root, "name"),
                 PoolLeft = GetInt(root, "pool_left"),
                 Session = GetNullableBool(root, "session"),
+                Supported = GetNullableBool(root, "supported"),
+                ClientVersion = GetString(root, "client_version"),
+                SupportedVersions = GetStringArray(root, "supported_versions"),
                 Error = GetString(root, "error")
             };
             return result;
@@ -229,6 +246,86 @@ public static class EngineRunner
         {
             try { File.Delete(scriptPath); } catch { /* temp cleanup is best effort */ }
         }
+    }
+
+    // Host-side stage (compat preprocess + Luau compile/sign + wrapper): can take
+    // seconds to a minute and never touches Roblox. Kept separate from the inject
+    // stage so the HUD veil only covers the short ESC/module-write window.
+    public static async Task<PrepareResult> PrepareAsync(string python, int pid, string source, CancellationToken ct = default)
+    {
+        if (!IsInterpreterAvailable(python))
+            return new PrepareResult { Ok = false, Status = "python_missing", Error = "Python interpreter not found: " + python };
+
+        var tmpDir = Path.Combine(Path.GetTempPath(), "Haumea");
+        Directory.CreateDirectory(tmpDir);
+        var stamp = DateTime.Now.ToString("yyyyMMdd_HHmmss_fff");
+        var scriptPath = Path.Combine(tmpDir, $"prep_{pid}_{stamp}.luau");
+        var artifactPath = Path.Combine(tmpDir, $"artifact_{pid}_{stamp}.json");
+        await File.WriteAllTextAsync(scriptPath, source, new UTF8Encoding(false), ct);
+        try
+        {
+            var args = new[]
+            {
+                "hiiaka.py", "--prepare",
+                "--pid", pid.ToString(CultureInfo.InvariantCulture),
+                "--script-file", scriptPath,
+                "--artifact-out", artifactPath
+            };
+            // Host-side compat may run the Luau resolver (budget ~55s) plus HTTP fetches.
+            var run = await RunPythonAsync(python, args, 180000, ct);
+            var result = new PrepareResult { ExitCode = run.ExitCode, TimedOut = run.TimedOut };
+            if (run.TimedOut)
+            {
+                result.Status = "timeout";
+                result.Error = "prepare process did not finish in time";
+                return result;
+            }
+            var doc = ParseLastJson(run.Stdout);
+            if (doc == null)
+            {
+                result.Status = "engine_crash";
+                var detail = FirstNonEmpty(run.Stderr, run.Stdout);
+                result.Error = "engine returned no JSON (exit " + run.ExitCode + ")" + (detail.Length > 0 ? ": " + Shorten(detail, 400) : "");
+                return result;
+            }
+            using (doc)
+            {
+                var root = doc.RootElement;
+                result.Ok = GetBool(root, "ok");
+                result.Status = GetString(root, "status") ?? (result.Ok ? "prepared" : "error");
+                result.Error = GetString(root, "error");
+                result.Artifact = GetString(root, "artifact");
+                result.Elapsed = GetDouble(root, "elapsed") ?? 0;
+                if (result.Ok && (string.IsNullOrEmpty(result.Artifact) || !File.Exists(result.Artifact)))
+                {
+                    result.Ok = false;
+                    result.Status = "artifact_error";
+                    result.Error = "prepare reported success but the artifact file is missing";
+                }
+                return result;
+            }
+        }
+        finally
+        {
+            try { File.Delete(scriptPath); } catch { /* temp cleanup is best effort */ }
+        }
+    }
+
+    public static async Task<EngineResult> LaunchArtifactAsync(string python, int pid, string artifactPath, double timeoutSeconds, CancellationToken ct = default)
+    {
+        if (!IsInterpreterAvailable(python))
+            return new EngineResult { Ok = false, Status = "python_missing", Error = "Python interpreter not found: " + python };
+
+        var t = timeoutSeconds.ToString("0.###", CultureInfo.InvariantCulture);
+        var args = new[]
+        {
+            "hiiaka.py", "--inject-artifact", artifactPath,
+            "--pid", pid.ToString(CultureInfo.InvariantCulture),
+            "--timeout", t
+        };
+        var hardLimitMs = (int)((Math.Clamp(timeoutSeconds, 1.0, 120.0) + 30.0) * 1000);
+        var run = await RunPythonAsync(python, args, hardLimitMs, ct);
+        return ParseLaunch(run);
     }
 
     private static EngineResult ParseLaunch(RawRun run)
@@ -381,6 +478,22 @@ public static class EngineRunner
         if (el.ValueKind == JsonValueKind.True) return true;
         if (el.ValueKind == JsonValueKind.False) return false;
         return null;
+    }
+
+    internal static string[]? GetStringArray(JsonElement root, string name)
+    {
+        if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty(name, out var el)) return null;
+        if (el.ValueKind != JsonValueKind.Array) return null;
+        var list = new List<string>();
+        foreach (var item in el.EnumerateArray())
+        {
+            if (item.ValueKind == JsonValueKind.String)
+            {
+                var s = item.GetString();
+                if (!string.IsNullOrEmpty(s)) list.Add(s);
+            }
+        }
+        return list.Count > 0 ? list.ToArray() : null;
     }
 
     internal static int? GetInt(JsonElement root, string name)

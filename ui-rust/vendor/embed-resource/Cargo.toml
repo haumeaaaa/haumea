@@ -1,0 +1,10 @@
+[package]
+name = "embed-resource"
+version = "3.0.12"
+edition = "2021"
+description = "No-op local stub: this build has no MSVC rc.exe, so the gpui manifest is not embedded."
+license = "MIT"
+
+[lib]
+name = "embed_resource"
+path = "src/lib.rs"

@@ -23,6 +23,7 @@
 
   <ItemGroup>
     <Resource Include="Assets\haumea.ico" />
+    <Resource Include="Assets\themes\*.jpg" />
   </ItemGroup>
 
   <ItemGroup>

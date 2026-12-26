@@ -5,10 +5,14 @@ publish/
 *.user
 *.suo
 .vs/
+HaumeaLoader.exe
+*.pdb
+*.dmp
 
 # Python caches
 __pycache__/
-*.py[cod]
+*.pyc
+*.pyo
 
 # Local configuration and secrets
 .env
@@ -16,11 +20,32 @@ __pycache__/
 !.env.example
 config/*.local
 keys.json
+keys.json.*
 accounts.json
 settings.json
 roblox_accounts.json
 telemetry.jsonl
+*.token
+*.pem
+keyforge*
+bridge_dbg.log
+stack_layout.json
+hub_state.json
+dyn_slot.json
+active_pid.txt
+
+# Logs and backups
 *.log
+*.bak
+*.bak-*
+*.old
+prelude.py.v514
+
+# Rust build output
+target/
+ui-rust/target/
+cargo-home/
+rustup-home/
 
 # OS files
 .DS_Store

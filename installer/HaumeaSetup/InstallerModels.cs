@@ -39,6 +39,14 @@ public sealed class InstallResult
     public string LogPath { get; init; } = "";
 }
 
+public sealed class ReleaseInfo
+{
+    public string TagName { get; init; } = "";
+    public string DownloadUrl { get; init; } = "";
+    public string AssetUpdatedAt { get; init; } = "";
+    public string AssetDigest { get; init; } = "";
+}
+
 public sealed class InstallerOptions
 {
     public string InstallDir { get; set; } = "";
@@ -54,6 +62,7 @@ public sealed class InstallerOptions
 
     public string PythonExe => Path.Combine(PythonDir, "python.exe");
     public string AppExe => Path.Combine(InstallDir, "Haumea.exe");
+    public string LoaderExe => Path.Combine(DataDir, InstallerConfig.LoaderExeName);
 
     public InstallerOptions Normalize()
     {

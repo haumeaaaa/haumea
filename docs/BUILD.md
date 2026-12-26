@@ -23,9 +23,17 @@ dotnet run --project .\src\Haumea.csproj -c Debug
 
 # Gerar pacote de distribuição em .\publish
 dotnet publish .\src\Haumea.csproj -c Release -o .\publish
+
+# Gerar o bootstrap (obrigatório antes de publicar o HaumeaSetup)
+powershell -ExecutionPolicy Bypass -File .\loader\build.ps1
+
+# Gerar o instalador desktop (embute .\HaumeaLoader.exe)
+dotnet publish .\installer\HaumeaSetup\HaumeaSetup.csproj -c Release -r win-x64 --self-contained true `
+  -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true `
+  -p:DebugType=none -o .\installer-publish
 ```
 
-O `Haumea.csproj` inclui `engine/**/*` como conteúdo copiado para a saída, excluindo `__pycache__` e `*.pyc`. A pasta `publish/` e as pastas `bin/`/`obj/` são ignoradas pelo Git.
+O `Haumea.csproj` inclui `engine/**/*` como conteúdo copiado para a saída, excluindo `__pycache__` e `*.pyc`. A pasta `publish/` e as pastas `bin/`/`obj/` são ignoradas pelo Git. O `HaumeaLoader.exe` gerado na raiz também é ignorado pelo Git; o `HaumeaSetup.csproj` o referencia como `EmbeddedResource` (`..\..\HaumeaLoader.exe`), então o build do setup falha se o loader ainda não foi compilado.
 
 Conteúdo esperado de `publish/`:
 
@@ -57,9 +65,12 @@ O instalador:
 
 1. encerra uma instância do Haumea que esteja rodando dentro do diretório de instalação de destino;
 2. espelha `publish/` para o destino, ignorando caches Python;
-3. cria atalhos em Desktop e Menu Iniciar (quando não usar `-NoShortcuts`);
-4. detecta o Python por `HAUMEA_PYTHON`, `%LOCALAPPDATA%\Python\pythoncore-3.15-*` ou PATH;
-5. cria `<DataDir>\scripts` e, por padrão, inicia o Haumea.
+3. copia `HaumeaLoader.exe` da raiz do repositório para `<DataDir>\HaumeaLoader.exe` (fora de `app\`, para o espelhamento do loader não removê-lo);
+4. cria atalhos em Desktop e Menu Iniciar apontando para o loader (quando não usar `-NoShortcuts`; se o loader não existir, avisa e aponta para `Haumea.exe`);
+5. detecta o Python por `HAUMEA_PYTHON`, `%LOCALAPPDATA%\Python\pythoncore-3.15-*` ou PATH;
+6. cria `<DataDir>\scripts` e, por padrão, inicia o loader.
+
+O fluxo oficial (`HaumeaSetup.exe`) faz o mesmo com o loader embutido: consulta a última release, valida o SHA-256 do zip, instala `app\`, `python\` e `<DataDir>\HaumeaLoader.exe`, grava `.env`/registro/`loader-state.json` e cria atalhos para o loader.
 
 Parâmetros:
 
@@ -101,11 +112,26 @@ dotnet build .\src\Haumea.csproj -c Debug
 # Publicação
 dotnet publish .\src\Haumea.csproj -c Release -o .\publish
 
+# Loader + setup (setup embute o HaumeaLoader.exe)
+powershell -ExecutionPolicy Bypass -File .\loader\build.ps1
+dotnet build .\installer\HaumeaSetup\HaumeaSetup.csproj -c Debug
+
 # Instalação de teste sem atalhos e sem abrir o app
 powershell -ExecutionPolicy Bypass -File .\install.ps1 -NoShortcuts -NoLaunch
+
+# Gate de compatibilidade (espera exit 0 com Roblox 52ce suportado)
+python .\src\engine\probe.py --pid <pid>
 ```
 
 Checklist manual recomendado:
+
+- abrir o app pelo loader (ou testar o loader com `-Payload` e `-DataDir` temporário):
+  confirmar que `HaumeaLoader.exe` é copiado para `<DataDir>`, que
+  `loader-state.json` registra release/`loaderPath` e que os atalhos apontam para o
+  loader;
+- com Roblox de uma build fora de `src/engine/roblox_compat.json` (ou manifesto
+  antigo via `HAUMEA_ROBLOX_COMPAT`), confirmar `roblox_unsupported` no engine e
+  `UNSUPPORTED`/`ROBLOX UNSUPPORTED` na HUD com Inject/Execute bloqueados;
 
 - (desenvolvimento, build Debug) abrir em modo `open` e confirmar que o workspace libera e CONFIG mostra `OPEN MODE`;
 - instalar com `HaumeaSetup.exe` em pasta de teste (`--data-dir`, `--no-shortcuts`, `--no-launch`) e confirmar que o app abre bloqueado em `CREATE ACCOUNT` sem qualquer configuração de auth;
@@ -115,7 +141,7 @@ Checklist manual recomendado:
 - salvar um script no Belt, reabrir o app e confirmar a persistência em `<DataDir>`;
 - se houver Roblox aberto, testar Dock, Inject e Execute em ambiente controlado.
 
-Não há suíte de testes automatizados dentro do repositório. Os testes de engine e de UI usados durante o desenvolvimento ficam fora do pacote público.
+A suíte de conformidade sUNC fica em `workspace/unc/kaiddd/` e é operada pelos scripts de `tools/sunc/` — passo a passo em [DEV_GUIDE.md](DEV_GUIDE.md) (seção 6) e estado atual em [SUNC.md](SUNC.md).
 
 ## Limpeza
 

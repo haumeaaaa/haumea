@@ -10,6 +10,8 @@ public static class HaumeaPaths
     public static string AccountsFile => Path.Combine(DataDir, "accounts.json");
     public static string RobloxAccountsFile => Path.Combine(DataDir, "roblox_accounts.json");
     public static string TelemetryFile => Path.Combine(DataDir, "telemetry.jsonl");
+    public static string ThemeFile => Path.Combine(DataDir, "theme.json");
+    public static string ThemeAssetsDir => Path.Combine(DataDir, "themes");
     public static string EngineDir => Path.Combine(AppContext.BaseDirectory, "engine");
 
     private static string ResolveDataDir()

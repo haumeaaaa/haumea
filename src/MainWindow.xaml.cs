@@ -24,9 +24,19 @@ public sealed class ScriptItem
     public string Meta { get; set; } = "";
 }
 
+public sealed class ConsoleLine
+{
+    public string Time { get; set; } = "";
+    public string Level { get; set; } = "INFO";
+    public string Message { get; set; } = "";
+    public Brush LevelBrush { get; set; } = Brushes.Gray;
+}
+
 public partial class MainWindow : Window
 {
     private const string StarterScript = "print(\"hello world :)\");\n";
+
+    private enum ConfirmResult { Primary, Secondary, Cancel }
 
     private sealed class PendingLaunch
     {
@@ -64,6 +74,7 @@ public partial class MainWindow : Window
     private readonly List<PendingRobloxBinding> _pendingRoblox = new();
     private readonly DispatcherTimer _multiTimer = new() { Interval = TimeSpan.FromMilliseconds(1500) };
     private readonly DispatcherTimer _dockTimer = new() { Interval = TimeSpan.FromMilliseconds(1200) };
+    private readonly DispatcherTimer _optionsCommitTimer = new() { Interval = TimeSpan.FromMilliseconds(220) };
     private string _lastLoadedPath = "";
     private bool _multiPlaceInit;
     private bool _multiUiInit;
@@ -93,6 +104,18 @@ public partial class MainWindow : Window
     private PendingLaunch? _autoActiveJob;
     private DateTime _lastAutoDockScan = DateTime.MinValue;
     private readonly HashSet<int> _injectedPids = new();
+    private readonly ObservableCollection<ConsoleLine> _consoleAll = new();
+    private readonly ObservableCollection<ConsoleLine> _consoleView = new();
+    private List<ScriptItem> _beltItems = new();
+    private bool _bindingScripts;
+    private bool _bulkDeleteMode;
+    private TaskCompletionSource<ConfirmResult>? _confirmTcs;
+    private bool _closeApproved;
+    private string _lastSaveError = "";
+    private bool _configPopulating;
+    private string _selectedTheme = "light";
+    private string _selectedAccent = "white";
+    private int? _consoleTargetPid;
     private readonly HashSet<int> _autoInjectFailed = new();
     private bool _injectBusy;
     private bool _injectBtnAccent;
@@ -126,10 +149,15 @@ public partial class MainWindow : Window
         AuthService.Initialize();
         InitializeComponent();
         _settings = HaumeaSettings.Load();
+        _selectedTheme = (ThemeService.Find(_settings.Theme) ?? ThemeService.Themes[0]).Id;
+        _selectedAccent = string.IsNullOrWhiteSpace(_settings.AccentColour) ? "white" : _settings.AccentColour.Trim().ToLowerInvariant();
+        ThemeService.Apply(_settings, settingsMode: false, writeShared: true);
+        ApplyUiScale();
 
         TabList.ItemsSource = _tabs;
         TelemetryList.ItemsSource = _telemetry;
         SearchResultsList.ItemsSource = _searchResults;
+        ConsoleList.ItemsSource = _consoleView;
         Editor.CaretInfoChanged += OnCaretInfoChanged;
         Editor.ContentChanged += OnEditorContentChanged;
         _toastTimer.Tick += (_, _) => { _toastTimer.Stop(); ToastBar.Visibility = Visibility.Collapsed; };
@@ -142,16 +170,19 @@ public partial class MainWindow : Window
         _multiTimer.Start();
         _dockTimer.Tick += (_, _) => RefreshDock();
         _dockTimer.Start();
+        _optionsCommitTimer.Tick += (_, _) => CommitOptions();
         Loaded += MainWindow_Loaded;
         Closed += (_, _) =>
         {
             _multiTimer.Stop();
             _dockTimer.Stop();
+            _optionsCommitTimer.Stop();
             _multiGuard.Dispose();
             _settings.Save();
         };
         Closing += MainWindow_Closing;
         PreviewKeyDown += MainWindow_PreviewKeyDown;
+        PreviewTextInput += MainWindow_PreviewTextInput;
         StateChanged += (_, _) => UpdateMaxGlyph();
     }
 
@@ -200,7 +231,7 @@ public partial class MainWindow : Window
     private void OpenStartupTab()
     {
         ScriptTab tab;
-        string sample = Path.Combine(HaumeaPaths.ScriptsDir, "orbit_sample.luau");
+        string sample = Path.Combine(HaumeaPaths.ScriptsDir, "script.luau");
         if (File.Exists(sample))
         {
             try
@@ -210,12 +241,12 @@ public partial class MainWindow : Window
             }
             catch
             {
-                tab = new ScriptTab("orbit_sample.luau", StarterScript);
+                tab = new ScriptTab("script.luau", StarterScript);
             }
         }
         else
         {
-            tab = new ScriptTab("orbit_sample.luau", StarterScript);
+            tab = new ScriptTab("script.luau", StarterScript);
         }
         AttachTab(tab);
         _tabs.Add(tab);
@@ -316,37 +347,101 @@ public partial class MainWindow : Window
     private void MainWindow_Closing(object? sender, CancelEventArgs e)
     {
         SyncActiveTabFromEditor();
+        if (_closeApproved) return;
         var dirty = _tabs.Where(t => t.IsDirty).ToList();
         if (dirty.Count == 0) return;
 
+        e.Cancel = true;
+        if (_confirmTcs != null) return;
+        _ = ConfirmCloseAsync(dirty);
+    }
+
+    private async Task ConfirmCloseAsync(List<ScriptTab> dirty)
+    {
         string prompt = dirty.Count == 1
             ? $"Save changes to {dirty[0].DisplayTitle} before closing Haumea?"
-            : $"You have unsaved changes in {dirty.Count} tabs.\n\nYes = save all · No = discard · Cancel = stay";
-        var answer = MessageBox.Show(this, prompt, "Haumea", MessageBoxButton.YesNoCancel, MessageBoxImage.Question);
-        if (answer == MessageBoxResult.Cancel)
-        {
-            e.Cancel = true;
-            return;
-        }
-        if (answer == MessageBoxResult.Yes)
+            : $"You have unsaved changes in {dirty.Count} tabs.";
+        var result = await ShowConfirmAsync("Unsaved changes", prompt, "Save", "Discard", "Cancel");
+        if (result == ConfirmResult.Cancel) return;
+        if (result == ConfirmResult.Primary)
         {
             foreach (var tab in dirty)
             {
                 if (!SaveTab(tab, refreshUi: false))
                 {
-                    e.Cancel = true;
                     RefreshBelt();
+                    await ShowConfirmAsync("Save failed", _lastSaveError, "OK", null, null, danger: true);
                     return;
                 }
             }
         }
+        _closeApproved = true;
+        Close();
     }
+
+    private void MainWindow_PreviewTextInput(object sender, TextCompositionEventArgs e)
+    {
+        if (ConfirmOverlay != null && ConfirmOverlay.Visibility == Visibility.Visible) e.Handled = true;
+    }
+
+    // ---------- In-app confirmation dialog ----------
+
+    private Task<ConfirmResult> ShowConfirmAsync(string title, string message, string primaryText,
+        string? secondaryText = null, string? cancelText = "Cancel", bool danger = false)
+    {
+        _confirmTcs?.TrySetResult(ConfirmResult.Cancel);
+        var tcs = new TaskCompletionSource<ConfirmResult>();
+        _confirmTcs = tcs;
+        if (ConfirmOverlay == null)
+        {
+            _confirmTcs = null;
+            tcs.SetResult(ConfirmResult.Cancel);
+            return tcs.Task;
+        }
+        if (ConfirmTitle != null) ConfirmTitle.Text = title ?? "";
+        if (ConfirmMessage != null) ConfirmMessage.Text = message ?? "";
+        if (ConfirmAccentDot != null)
+        {
+            try { ConfirmAccentDot.Fill = (Brush)FindResource(danger ? "DangerBrush" : "AccentCyan"); } catch { }
+        }
+        if (ConfirmEyebrow != null) ConfirmEyebrow.Text = danger ? "CONFIRM" : "HAUMEA";
+        if (ConfirmPrimaryBtn != null)
+        {
+            ConfirmPrimaryBtn.Content = primaryText;
+            ConfirmPrimaryBtn.Style = (Style)FindResource(danger ? "DangerActionButton" : "PrimaryButton");
+        }
+        if (ConfirmSecondaryBtn != null)
+        {
+            ConfirmSecondaryBtn.Content = secondaryText ?? "";
+            ConfirmSecondaryBtn.Visibility = string.IsNullOrEmpty(secondaryText) ? Visibility.Collapsed : Visibility.Visible;
+        }
+        if (ConfirmCancelBtn != null)
+        {
+            ConfirmCancelBtn.Content = cancelText ?? "Cancel";
+            ConfirmCancelBtn.Visibility = string.IsNullOrEmpty(cancelText) ? Visibility.Collapsed : Visibility.Visible;
+        }
+        ConfirmOverlay.Visibility = Visibility.Visible;
+        return tcs.Task;
+    }
+
+    private void ResolveConfirm(ConfirmResult result)
+    {
+        var tcs = _confirmTcs;
+        _confirmTcs = null;
+        if (ConfirmOverlay != null) ConfirmOverlay.Visibility = Visibility.Collapsed;
+        tcs?.TrySetResult(result);
+    }
+
+    private void ConfirmPrimary_Click(object sender, RoutedEventArgs e) => ResolveConfirm(ConfirmResult.Primary);
+    private void ConfirmSecondary_Click(object sender, RoutedEventArgs e) => ResolveConfirm(ConfirmResult.Secondary);
+    private void ConfirmCancel_Click(object sender, RoutedEventArgs e) => ResolveConfirm(ConfirmResult.Cancel);
 
     // ---------- Navigation ----------
 
     private void Nav_Checked(object sender, RoutedEventArgs e)
     {
         if (OrbitView == null) return;
+        if (NavOrbit.IsChecked != true && _bulkDeleteMode) ExitBulkDeleteMode();
         OrbitView.Visibility = NavOrbit.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
         SearchView.Visibility = NavSearch.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
         BeltView.Visibility = NavBelt.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
@@ -355,6 +450,11 @@ public partial class MainWindow : Window
         DockView.Visibility = NavDock.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
         TelemetryView.Visibility = NavTelemetry.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
         ConfigView.Visibility = NavConfig.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+
+        bool settingsMode = NavConfig.IsChecked == true;
+        if (_settings != null && settingsMode != ThemeService.SettingsMode)
+            ThemeService.Apply(_settings, settingsMode, writeShared: false);
+        if (settingsMode) ApplyConfigThemeFooter();
 
         FrameworkElement? shown = null;
         if (NavOrbit.IsChecked == true) shown = OrbitView;
@@ -377,10 +477,40 @@ public partial class MainWindow : Window
         else if (NavConfig.IsChecked == true) PopulateConfig();
     }
 
+    private bool MatchesMenuKey(Key key)
+    {
+        string name = (_settings?.MenuKey ?? "Insert").Trim();
+        return Enum.TryParse<Key>(name, ignoreCase: true, out var mapped) && mapped == key;
+    }
+
     private void MainWindow_PreviewKeyDown(object sender, KeyEventArgs e)
     {
-        if (!_licensed) return;
+        if (ConfirmOverlay != null && ConfirmOverlay.Visibility == Visibility.Visible)
+        {
+            e.Handled = true;
+            if (e.Key == Key.Escape)
+                ResolveConfirm(ConfirmCancelBtn?.Visibility == Visibility.Visible ? ConfirmResult.Cancel : ConfirmResult.Primary);
+            else if (e.Key == Key.Enter)
+                ResolveConfirm(ConfirmResult.Primary);
+            return;
+        }
         var mods = Keyboard.Modifiers;
+        if (mods == ModifierKeys.None && MatchesMenuKey(e.Key))
+        {
+            e.Handled = true;
+            if (WindowState == WindowState.Minimized)
+            {
+                Show();
+                WindowState = WindowState.Normal;
+                Activate();
+            }
+            else
+            {
+                WindowState = WindowState.Minimized;
+            }
+            return;
+        }
+        if (!_licensed) return;
         if (e.Key == Key.S && mods == ModifierKeys.Control)
         {
             if (_activeTab != null) SaveTab(_activeTab);
@@ -425,15 +555,97 @@ public partial class MainWindow : Window
 
     // ---------- Toast / motion / starfield ----------
 
+    private static Brush Res(string key, string fallbackHex)
+    {
+        if (Application.Current?.TryFindResource(key) is Brush b) return b;
+        return B(fallbackHex);
+    }
+
     private void Toast(string message, bool error = false)
     {
+        AddConsole(error ? "ERROR" : "INFO", message);
         if (ToastBar == null) return;
         ToastText.Text = message;
-        ToastBar.BorderBrush = error ? B("#CCFF7A9C") : B("#9979E2FF");
-        ToastText.Foreground = error ? B("#FFD6E0") : B("#F4F7FF");
-        ToastBar.Visibility = Visibility.Visible;
+        ToastBar.BorderBrush = Res(error ? "DangerBrush" : "AccentBorderBrush", error ? "#CCFF7A9C" : "#9979E2FF");
+        ToastText.Foreground = Res(error ? "ErrorTextBrush" : "ToastTextBrush", error ? "#FFD6E0" : "#F4F7FF");
+        bool silent = _settings != null && !_settings.Notifications;
         _toastTimer.Stop();
+        if (silent)
+        {
+            ToastBar.Visibility = Visibility.Collapsed;
+            return;
+        }
+        ToastBar.Visibility = Visibility.Visible;
         _toastTimer.Start();
+    }
+
+    // ---------- Console (OUTPUT / ERRORS) ----------
+
+    private void AddConsole(string level, string message)
+    {
+        if (ConsoleList == null) return;
+        string lv = string.IsNullOrWhiteSpace(level) ? "INFO" : level.Trim().ToUpperInvariant();
+        _consoleAll.Add(new ConsoleLine
+        {
+            Time = DateTime.Now.ToString("HH:mm:ss", CultureInfo.InvariantCulture),
+            Level = lv,
+            Message = message ?? ""
+        });
+        while (_consoleAll.Count > 600) _consoleAll.RemoveAt(0);
+        RebuildConsoleView();
+    }
+
+    private void RebuildConsoleView()
+    {
+        if (ConsoleList == null) return;
+        bool errorsOnly = ConsoleErrorsTab?.IsChecked == true;
+        string filter = (ConsoleFilterBox?.Text ?? "").Trim();
+        _consoleView.Clear();
+        foreach (var line in _consoleAll)
+        {
+            if (errorsOnly && line.Level != "ERROR") continue;
+            if (filter.Length > 0 &&
+                line.Message.IndexOf(filter, StringComparison.OrdinalIgnoreCase) < 0 &&
+                line.Level.IndexOf(filter, StringComparison.OrdinalIgnoreCase) < 0) continue;
+            line.LevelBrush = line.Level == "ERROR"
+                ? Res("DangerBrush", "#F07A93")
+                : line.Level is "PRINT" or "OUTPUT" ? Res("AccentCyan", "#7CC4FF")
+                : Res("TextMuted", "#8B95A4");
+            _consoleView.Add(line);
+        }
+        if (ConsoleEmpty != null)
+            ConsoleEmpty.Visibility = _consoleView.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void ConsoleTab_Checked(object sender, RoutedEventArgs e) => RebuildConsoleView();
+
+    private void ConsoleFilterBox_TextChanged(object sender, TextChangedEventArgs e) => RebuildConsoleView();
+
+    private void ConsoleCopyBtn_Click(object sender, RoutedEventArgs e)
+    {
+        if (_consoleView.Count == 0)
+        {
+            Toast("Console is empty");
+            return;
+        }
+        var sb = new StringBuilder();
+        foreach (var line in _consoleView)
+            sb.AppendLine($"{line.Time} {line.Level,-5} {line.Message}");
+        try
+        {
+            Clipboard.SetText(sb.ToString());
+            Toast($"Copied {_consoleView.Count} console line(s)");
+        }
+        catch (Exception ex)
+        {
+            Toast("Clipboard unavailable: " + ex.Message, error: true);
+        }
+    }
+
+    private void ConsoleClearBtn_Click(object sender, RoutedEventArgs e)
+    {
+        _consoleAll.Clear();
+        RebuildConsoleView();
     }
 
     private void AnimateViewIn(FrameworkElement view)
@@ -812,7 +1024,7 @@ public partial class MainWindow : Window
         string name;
         do
         {
-            name = $"orbit_{n}.luau";
+            name = n == 1 ? "script.luau" : $"script-{n}.luau";
             n++;
         }
         while (File.Exists(Path.Combine(HaumeaPaths.ScriptsDir, name))
@@ -836,17 +1048,18 @@ public partial class MainWindow : Window
         Toast("New tab — save to keep it in the belt");
     }
 
-    private void CloseTab(ScriptTab tab)
+    private async void CloseTab(ScriptTab tab)
     {
         if (tab == null || !_tabs.Contains(tab)) return;
         if (ReferenceEquals(tab, _activeTab)) SyncActiveTabFromEditor();
 
         if (tab.IsDirty)
         {
-            var answer = MessageBox.Show(this, $"Save changes to {tab.DisplayTitle} before closing?", "Haumea",
-                MessageBoxButton.YesNoCancel, MessageBoxImage.Question);
-            if (answer == MessageBoxResult.Cancel) return;
-            if (answer == MessageBoxResult.Yes && !SaveTab(tab)) return;
+            var answer = await ShowConfirmAsync("Unsaved changes", $"Save changes to {tab.DisplayTitle} before closing?",
+                "Save", "Discard", "Cancel");
+            if (answer == ConfirmResult.Cancel) return;
+            if (!_tabs.Contains(tab)) return;
+            if (answer == ConfirmResult.Primary && !SaveTab(tab)) return;
         }
 
         tab.IsClosed = true;
@@ -918,6 +1131,12 @@ public partial class MainWindow : Window
             RunBtn.ToolTip = "No Roblox target docked - open Dock and scan for Roblox";
             return;
         }
+        if (!_active.VersionSupported)
+        {
+            RunBtn.IsEnabled = false;
+            RunBtn.ToolTip = RobloxCompat.UnsupportedMessage(_active.Version);
+            return;
+        }
         if (_injectBusy)
         {
             RunBtn.IsEnabled = false;
@@ -946,30 +1165,38 @@ public partial class MainWindow : Window
             _injectBtnAccent = accent;
             InjectBtn.Style = (Style)FindResource(accent ? "AccentGhostButton" : "GhostButton");
         }
-        InjectBtn.IsEnabled = _licensed && !_injectBusy && !injected && !_busy && _launchQueue.Count == 0;
+        InjectBtn.IsEnabled = _licensed && !_injectBusy && !injected && !_busy && _launchQueue.Count == 0
+            && !(_active is { VersionSupported: false });
         if (!_licensed)
         {
             InjectBtnLabel.Text = "Inject";
-            InjectBtnDot.Fill = B("#7C879B");
+            InjectBtnDot.Fill = Res("TextMuted", "#7C879B");
             InjectBtn.ToolTip = "License key required";
             return;
         }
         if (_injectBusy)
         {
             InjectBtnLabel.Text = "Injecting...";
-            InjectBtnDot.Fill = B("#E8BD6B");
+            InjectBtnDot.Fill = Res("WarningBrush", "#E8BD6B");
             InjectBtn.ToolTip = "Injecting Haumea into Roblox - no script is being run";
+            return;
+        }
+        if (_active != null && !_active.VersionSupported)
+        {
+            InjectBtnLabel.Text = "Inject";
+            InjectBtnDot.Fill = Res("DangerBrush", "#FF7A93");
+            InjectBtn.ToolTip = RobloxCompat.UnsupportedMessage(_active.Version);
             return;
         }
         if (injected && _active != null)
         {
             InjectBtnLabel.Text = "Injected";
-            InjectBtnDot.Fill = B("#5FD3A5");
+            InjectBtnDot.Fill = Res("SuccessBrush", "#5FD3A5");
             InjectBtn.ToolTip = $"Haumea is injected into PID {_active.Pid} - Execute is unlocked";
             return;
         }
         InjectBtnLabel.Text = "Inject";
-        InjectBtnDot.Fill = B("#7C879B");
+        InjectBtnDot.Fill = Res("TextMuted", "#7C879B");
         InjectBtn.ToolTip = _active == null
             ? "Dock a Roblox process, then click Inject to unlock Execute"
             : (_busy || _launchQueue.Count > 0)
@@ -1004,14 +1231,6 @@ public partial class MainWindow : Window
             : on
                 ? "Auto Inject is on - turn it off to stop injecting new Roblox targets automatically"
                 : "Inject Haumea automatically whenever Roblox opens or a new target is docked";
-        if (AutoInjectHint != null)
-        {
-            AutoInjectHint.Text = !_licensed
-                ? "License key required."
-                : on
-                    ? "On - injects Haumea automatically when Roblox opens or docks. No script is run."
-                    : "Off - click Inject to unlock Execute for the current Roblox target.";
-        }
     }
 
     private void AutoInjectToggle_Changed(object sender, RoutedEventArgs e)
@@ -1038,6 +1257,11 @@ public partial class MainWindow : Window
         if (_active == null)
         {
             Toast("Auto Inject on - waiting for Roblox to open");
+            return;
+        }
+        if (!_active.VersionSupported)
+        {
+            Toast("Auto Inject blocked - Roblox build not supported. Open the Haumea Loader to update.", error: true);
             return;
         }
         if (IsTargetInjected(_active))
@@ -1085,10 +1309,10 @@ public partial class MainWindow : Window
     private static string NormalizeFileName(string raw)
     {
         string name = (raw ?? "").Trim();
-        if (name.Length == 0) name = "orbit_script.luau";
+        if (name.Length == 0) name = "script.luau";
         foreach (char c in Path.GetInvalidFileNameChars()) name = name.Replace(c, '_');
         name = name.Trim().Trim('.');
-        if (name.Length == 0) name = "orbit_script.luau";
+        if (name.Length == 0) name = "script.luau";
         if (!name.EndsWith(".luau", StringComparison.OrdinalIgnoreCase)) name += ".luau";
         return name;
     }
@@ -1134,8 +1358,8 @@ public partial class MainWindow : Window
         catch (Exception ex)
         {
             tab.MarkSaveFailed();
+            _lastSaveError = "Save failed for " + tab.DisplayTitle + ": " + ex.Message;
             if (refreshUi) Toast("Save failed: " + ex.Message, error: true);
-            else MessageBox.Show(this, "Save failed for " + tab.DisplayTitle + ": " + ex.Message, "Haumea", MessageBoxButton.OK, MessageBoxImage.Error);
             return false;
         }
     }
@@ -1199,16 +1423,17 @@ public partial class MainWindow : Window
         return tab;
     }
 
-    private void ClearBtn_Click(object sender, RoutedEventArgs e)
+    private async void ClearBtn_Click(object sender, RoutedEventArgs e)
     {
         if (_activeTab == null) return;
         SyncActiveTabFromEditor();
         var tab = _activeTab;
         if (tab.Content.Length > 0)
         {
-            var answer = MessageBox.Show(this, $"Clear all text in {tab.DisplayTitle}?", "Haumea",
-                MessageBoxButton.YesNo, MessageBoxImage.Question);
-            if (answer != MessageBoxResult.Yes) return;
+            var answer = await ShowConfirmAsync("Clear script", $"Clear all text in {tab.DisplayTitle}?",
+                "Clear", null, "Cancel", danger: true);
+            if (answer != ConfirmResult.Primary) return;
+            if (!_tabs.Contains(tab)) return;
         }
 
         _loadingEditor = true;
@@ -1257,8 +1482,12 @@ public partial class MainWindow : Window
         try
         {
             Directory.CreateDirectory(HaumeaPaths.ScriptsDir);
+            string legacy = Path.Combine(HaumeaPaths.ScriptsDir, "orbit_sample.luau");
+            string seeded = Path.Combine(HaumeaPaths.ScriptsDir, "script.luau");
+            if (File.Exists(legacy) && !File.Exists(seeded))
+                File.Move(legacy, seeded);
             if (!Directory.EnumerateFiles(HaumeaPaths.ScriptsDir, "*.luau").Any())
-                File.WriteAllText(Path.Combine(HaumeaPaths.ScriptsDir, "orbit_sample.luau"), StarterScript, new UTF8Encoding(false));
+                File.WriteAllText(seeded, StarterScript, new UTF8Encoding(false));
         }
         catch
         {
@@ -1299,8 +1528,187 @@ public partial class MainWindow : Window
         BeltCountText.Text = items.Count == 1
             ? "1 saved Luau script in the Kuiper belt"
             : $"{items.Count} saved Luau scripts in the Kuiper belt";
+        _beltItems = items;
+        ApplyOrbitScriptFilter();
+        if (_bulkDeleteMode) UpdateBulkDeleteUi();
         if (AutoScriptCombo != null) PopulateAutoScripts();
         RefreshMultiScripts();
+    }
+
+    // ---------- Scripts sidebar (Orbit) ----------
+
+    private void ApplyOrbitScriptFilter()
+    {
+        if (OrbitScriptsList == null) return;
+        string raw = OrbitScriptsBox?.Text ?? "";
+        string q = raw.Trim();
+        if (OrbitScriptsPlaceholder != null)
+            OrbitScriptsPlaceholder.Visibility = raw.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+        List<ScriptItem> filtered = q.Length == 0
+            ? _beltItems
+            : _beltItems.Where(i => i.Name.IndexOf(q, StringComparison.OrdinalIgnoreCase) >= 0).ToList();
+        OrbitScriptsList.ItemsSource = filtered;
+        if (OrbitScriptsEmpty != null)
+            OrbitScriptsEmpty.Visibility = filtered.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        if (_bulkDeleteMode) UpdateBulkDeleteUi();
+    }
+
+    private void OrbitScriptsBox_TextChanged(object sender, TextChangedEventArgs e) => ApplyOrbitScriptFilter();
+
+    private void OrbitScriptsList_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_bindingScripts) return;
+        if (_bulkDeleteMode)
+        {
+            UpdateBulkDeleteUi();
+            return;
+        }
+        if (OrbitScriptsList.SelectedItem is not ScriptItem item) return;
+        _bindingScripts = true;
+        try { OrbitScriptsList.SelectedItem = null; }
+        finally { _bindingScripts = false; }
+        OpenFileInTab(item.Path, selectTab: true, focusEditor: true, showToast: true);
+    }
+
+    private void OrbitScriptsNewBtn_Click(object sender, RoutedEventArgs e) => BeltNewBtn_Click(sender, e);
+
+    private void OrbitScriptsRefreshBtn_Click(object sender, RoutedEventArgs e) => BeltRefreshBtn_Click(sender, e);
+
+    // ---------- Orbit script deletion (hover + bulk selection) ----------
+
+    private void OrbitScriptsBulkDeleteBtn_Click(object sender, RoutedEventArgs e)
+    {
+        if (!_bulkDeleteMode)
+        {
+            EnterBulkDeleteMode();
+            return;
+        }
+        var selected = OrbitScriptsList.SelectedItems.Cast<ScriptItem>().ToList();
+        if (selected.Count == 0)
+        {
+            ExitBulkDeleteMode();
+            Toast("Select scripts to delete first");
+            return;
+        }
+        _ = RunBulkDeleteAsync(selected);
+    }
+
+    private async Task RunBulkDeleteAsync(List<ScriptItem> selected)
+    {
+        bool done = await DeleteScriptsAsync(selected);
+        if (done) ExitBulkDeleteMode();
+    }
+
+    private void EnterBulkDeleteMode()
+    {
+        if (OrbitScriptsList == null) return;
+        _bulkDeleteMode = true;
+        _bindingScripts = true;
+        try
+        {
+            OrbitScriptsList.SelectionMode = SelectionMode.Multiple;
+            OrbitScriptsList.SelectedItems.Clear();
+            OrbitScriptsList.SelectedItem = null;
+        }
+        catch { }
+        finally { _bindingScripts = false; }
+        if (OrbitScriptsBulkDeleteBtn != null)
+        {
+            OrbitScriptsBulkDeleteBtn.Style = (Style)FindResource("DangerIconButton");
+            OrbitScriptsBulkDeleteBtn.ToolTip = "Click to delete selected scripts";
+        }
+        UpdateBulkDeleteUi();
+        Toast("Select the scripts to delete, then click the trash button again");
+    }
+
+    private void ExitBulkDeleteMode()
+    {
+        if (!_bulkDeleteMode) return;
+        _bulkDeleteMode = false;
+        if (OrbitScriptsList != null)
+        {
+            _bindingScripts = true;
+            try
+            {
+                OrbitScriptsList.SelectedItems.Clear();
+                OrbitScriptsList.SelectedItem = null;
+                OrbitScriptsList.SelectionMode = SelectionMode.Single;
+            }
+            catch { }
+            finally { _bindingScripts = false; }
+        }
+        if (OrbitScriptsBulkDeleteBtn != null)
+        {
+            OrbitScriptsBulkDeleteBtn.Style = (Style)FindResource("IconButton");
+            OrbitScriptsBulkDeleteBtn.ToolTip = "Select scripts to delete";
+        }
+        UpdateBulkDeleteUi();
+    }
+
+    private void UpdateBulkDeleteUi()
+    {
+        if (OrbitScriptsTitle != null)
+            OrbitScriptsTitle.Text = _bulkDeleteMode ? "Select scripts" : "Scripts";
+        if (OrbitScriptsBulkDeleteBtn != null && _bulkDeleteMode)
+        {
+            int count = OrbitScriptsList?.SelectedItems.Count ?? 0;
+            OrbitScriptsBulkDeleteBtn.ToolTip = count > 0
+                ? $"Delete {count} selected script{(count == 1 ? "" : "s")}"
+                : "Click to delete selected scripts";
+        }
+    }
+
+    private async void OrbitScriptDelete_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not FrameworkElement { DataContext: ScriptItem item }) return;
+        if (_bulkDeleteMode) ExitBulkDeleteMode();
+        await DeleteScriptsAsync(new[] { item });
+    }
+
+    private async Task<bool> DeleteScriptsAsync(IEnumerable<ScriptItem> source)
+    {
+        var items = source
+            .Where(i => !string.IsNullOrWhiteSpace(i.Path))
+            .GroupBy(i => i.Path, StringComparer.OrdinalIgnoreCase)
+            .Select(g => g.First())
+            .ToList();
+        if (items.Count == 0) return false;
+
+        string prompt = items.Count == 1
+            ? $"Delete {items[0].Name} from the Kuiper belt? Open tabs keep their text as unsaved."
+            : $"Delete {items.Count} scripts from the Kuiper belt? Open tabs keep their text as unsaved.";
+        var answer = await ShowConfirmAsync(items.Count == 1 ? "Delete script" : "Delete scripts", prompt,
+            items.Count == 1 ? "Delete" : "Delete all", null, "Cancel", danger: true);
+        if (answer != ConfirmResult.Primary) return false;
+
+        int deleted = 0;
+        string? firstError = null;
+        foreach (var item in items)
+        {
+            try
+            {
+                if (File.Exists(item.Path)) File.Delete(item.Path);
+                deleted++;
+                foreach (var tab in _tabs)
+                {
+                    if (!string.IsNullOrEmpty(tab.SourcePath) && PathEquals(tab.SourcePath!, item.Path))
+                        tab.MarkMissingOnDisk();
+                }
+                if (!string.IsNullOrEmpty(_lastLoadedPath) && PathEquals(_lastLoadedPath, item.Path)) _lastLoadedPath = "";
+            }
+            catch (Exception ex)
+            {
+                firstError ??= ex.Message;
+            }
+        }
+        RefreshBelt();
+        if (firstError != null)
+            Toast((deleted > 0 ? $"Deleted {deleted} of {items.Count}; " : "Delete failed: ") + firstError, error: true);
+        else if (deleted == 1)
+            Toast("Deleted " + items[0].Name + " — open tabs keep their text as unsaved");
+        else
+            Toast($"Deleted {deleted} scripts — open tabs keep their text as unsaved");
+        return firstError == null;
     }
 
     // ---------- Last loaded script (Orbit side panel) ----------
@@ -1394,27 +1802,10 @@ public partial class MainWindow : Window
         await EnqueueTabLaunchAsync(tab);
     }
 
-    private void ScriptDelete_Click(object sender, RoutedEventArgs e)
+    private async void ScriptDelete_Click(object sender, RoutedEventArgs e)
     {
         if (sender is not FrameworkElement { DataContext: ScriptItem item }) return;
-        var answer = MessageBox.Show(this, $"Delete {item.Name} from the Kuiper belt?", "Haumea", MessageBoxButton.YesNo, MessageBoxImage.Question);
-        if (answer != MessageBoxResult.Yes) return;
-        try
-        {
-            File.Delete(item.Path);
-            foreach (var tab in _tabs)
-            {
-                if (!string.IsNullOrEmpty(tab.SourcePath) && PathEquals(tab.SourcePath!, item.Path))
-                    tab.MarkMissingOnDisk();
-            }
-            if (!string.IsNullOrEmpty(_lastLoadedPath) && PathEquals(_lastLoadedPath, item.Path)) _lastLoadedPath = "";
-            RefreshBelt();
-            Toast("Deleted " + item.Name + " — open tabs keep their text as unsaved");
-        }
-        catch (Exception ex)
-        {
-            Toast("Delete failed: " + ex.Message, error: true);
-        }
+        await DeleteScriptsAsync(new[] { item });
     }
 
     // ---------- DOCK ----------
@@ -1530,6 +1921,11 @@ public partial class MainWindow : Window
         try
         {
             var probe = await EngineRunner.ProbeAsync(_settings.ResolvePython(), planet.Pid);
+            if (string.IsNullOrEmpty(planet.Version) && !string.IsNullOrWhiteSpace(probe.ClientVersion))
+            {
+                string cv = RobloxCompat.Normalize(probe.ClientVersion);
+                if (cv.Length > 0) planet.Version = cv[8..];
+            }
             planet.Ready = probe.Ok;
             planet.Error = probe.Ok ? "" : (probe.Error ?? "probe failed");
             if (probe.Ok)
@@ -1575,6 +1971,13 @@ public partial class MainWindow : Window
     private void UpdateTargetUi()
     {
         if (HeaderTargetText == null) return;
+        int? pidNow = _active?.Pid;
+        if (ConsoleList != null && _consoleTargetPid != pidNow)
+        {
+            _consoleTargetPid = pidNow;
+            if (_active != null) AddConsole("INFO", $"Attached - PID {_active.Pid} ({_active.Title})");
+            else AddConsole("INFO", "Detached - no Roblox target");
+        }
         if (_active == null)
         {
             HeaderTargetText.Text = "—";
@@ -1588,9 +1991,11 @@ public partial class MainWindow : Window
             HeaderTargetText.Text = $"PID {_active.Pid}";
             PidChipText.Text = $"PID {_active.Pid} · pool {pool}";
             DockActiveText.Text = $"{_active.Title} · PID {_active.Pid}";
-            DockActiveSub.Text = _active.IsReady
-                ? $"core ready · pool {pool}"
-                : string.IsNullOrEmpty(_active.Error) ? "not probed" : _active.Error;
+            DockActiveSub.Text = !_active.VersionSupported
+                ? RobloxCompat.UnsupportedMessage(_active.Version)
+                : _active.IsReady
+                    ? $"core ready · pool {pool}"
+                    : string.IsNullOrEmpty(_active.Error) ? "not probed" : _active.Error;
         }
         UpdateInjectButton();
         UpdateRunButton();
@@ -1602,18 +2007,18 @@ public partial class MainWindow : Window
         if (StatusText == null || _busy) return;
         if (!_licensed)
         {
-            StatusDot.Fill = B("#E8BD6B");
+            StatusDot.Fill = Res("WarningBrush", "#E8BD6B");
             StatusText.Text = "LOCKED";
             return;
         }
         if (_active == null)
         {
-            StatusDot.Fill = B("#7C879B");
+            StatusDot.Fill = Res("TextMuted", "#7C879B");
             StatusText.Text = "NO TARGET";
         }
         else
         {
-            StatusDot.Fill = B("#5FD3A5");
+            StatusDot.Fill = Res("SuccessBrush", "#5FD3A5");
             StatusText.Text = "DOCKED";
         }
     }
@@ -1813,7 +2218,7 @@ public partial class MainWindow : Window
             SelectGateTab("login", focus: false, message: message);
         }
 
-        StatusDot.Fill = B("#E8BD6B");
+        StatusDot.Fill = Res("WarningBrush", "#E8BD6B");
         StatusText.Text = "LOCKED";
         UpdateLicenseCard();
         UpdateAutoInjectUi();
@@ -1836,7 +2241,7 @@ public partial class MainWindow : Window
     {
         if (GateMessageText == null) return;
         GateMessageText.Text = message;
-        GateMessageText.Foreground = error ? B("#FF9FB8") : B("#9FB2DC");
+        GateMessageText.Foreground = error ? Res("ErrorTextBrush", "#FF9FB8") : Res("TextSecondary", "#9FB2DC");
     }
 
     private void UpdateGateButton()
@@ -2230,13 +2635,13 @@ public partial class MainWindow : Window
             {
                 LicenseKeyText.Text = "OPEN MODE";
                 LicenseMetaText.Text = "No license service configured · workspace unlocked locally.";
-                LicenseKeyText.Foreground = B("#5EEAD4");
+                LicenseKeyText.Foreground = Res("SuccessBrush", "#5EEAD4");
             }
             else
             {
                 LicenseKeyText.Text = "—";
                 LicenseMetaText.Text = "Starting local session…";
-                LicenseKeyText.Foreground = B("#FFD166");
+                LicenseKeyText.Foreground = Res("WarningBrush", "#FFD166");
             }
             return;
         }
@@ -2247,13 +2652,13 @@ public partial class MainWindow : Window
             string label = string.IsNullOrWhiteSpace(info.Label) ? "no label" : info.Label;
             string accountName = _account?.Name ?? (string.IsNullOrWhiteSpace(info.UsedByName) ? "account" : info.UsedByName);
             LicenseMetaText.Text = $"ACTIVE · {label} · {AuthService.DescribeExpiry(info)} · account: {accountName}";
-            LicenseKeyText.Foreground = B("#5EEAD4");
+            LicenseKeyText.Foreground = Res("SuccessBrush", "#5EEAD4");
         }
         else
         {
             LicenseKeyText.Text = "—";
             LicenseMetaText.Text = "Locked · no license key active.";
-            LicenseKeyText.Foreground = B("#FFD166");
+            LicenseKeyText.Foreground = Res("WarningBrush", "#FFD166");
         }
     }
 
@@ -2298,6 +2703,17 @@ public partial class MainWindow : Window
                 Error = "No Roblox instance docked. Open DOCK and scan for Roblox."
             };
             ApplyLaunchResult(tab, noTarget, null, label);
+            return;
+        }
+        if (!_active.VersionSupported)
+        {
+            var blocked = new EngineResult
+            {
+                Ok = false,
+                Status = "roblox_unsupported",
+                Error = RobloxCompat.UnsupportedMessage(_active.Version)
+            };
+            ApplyLaunchResult(tab, blocked, _active, label);
             return;
         }
         if (_injectBusy)
@@ -2369,20 +2785,54 @@ public partial class MainWindow : Window
         var target = job.Target;
         tab.MarkRunning(target.Title, target.Pid, job.Label);
 
-        StatusDot.Fill = B("#FFD166");
-        StatusText.Text = "EXECUTING";
+        StatusDot.Fill = Res("WarningBrush", "#FFD166");
+        StatusText.Text = "PREPARING";
 
         EngineResult result;
-        using (InjectVeil.TryShow(target.Pid))
+        string? artifact = null;
+        double timeout = Math.Clamp(_settings.TimeoutSeconds, 1.0, 120.0);
+        try
         {
-            try
+            if (!target.VersionSupported)
             {
-                double timeout = Math.Clamp(_settings.TimeoutSeconds, 1.0, 120.0);
-                result = await EngineRunner.LaunchAsync(_settings.ResolvePython(), target.Pid, job.Source, timeout);
+                result = new EngineResult
+                {
+                    Ok = false,
+                    Status = "roblox_unsupported",
+                    Error = RobloxCompat.UnsupportedMessage(target.Version)
+                };
             }
-            catch (Exception ex)
+            else
             {
-                result = new EngineResult { Ok = false, Status = "launcher_error", Error = ex.Message };
+                // Host-side prepare (compat preprocess + Luau compile) runs outside the
+                // veil: Roblox stays playable while the engine resolves the script, and
+                // the freeze-frame only covers the short ESC/module-write inject window.
+                var prep = await EngineRunner.PrepareAsync(_settings.ResolvePython(), target.Pid, job.Source);
+                if (!prep.Ok)
+                {
+                    result = new EngineResult { Ok = false, Status = prep.Status, Error = prep.Error, Elapsed = prep.Elapsed };
+                }
+                else
+                {
+                    artifact = prep.Artifact;
+                    StatusDot.Fill = Res("WarningBrush", "#FFD166");
+                    StatusText.Text = "EXECUTING";
+                    using (InjectVeil.TryShow(target.Pid))
+                    {
+                        result = await EngineRunner.LaunchArtifactAsync(_settings.ResolvePython(), target.Pid, artifact!, timeout);
+                    }
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            result = new EngineResult { Ok = false, Status = "launcher_error", Error = ex.Message };
+        }
+        finally
+        {
+            if (!string.IsNullOrEmpty(artifact))
+            {
+                try { File.Delete(artifact!); } catch { /* temp cleanup is best effort */ }
             }
         }
         ApplyLaunchResult(tab, result, target, job.Label, job.Auto);
@@ -2402,7 +2852,9 @@ public partial class MainWindow : Window
             target.Ready = r.Ok;
             if (r.PoolLeft.HasValue) target.PoolLeft = r.PoolLeft;
             if (r.Status == "no_target") target.PoolLeft = 0;
-            target.Error = r.Ok ? "" : ShortError(r);
+            target.Error = r.Ok ? "" : (r.Status == "roblox_unsupported" && !string.IsNullOrWhiteSpace(r.Error)
+                ? r.Error!
+                : ShortError(r));
             if (ReferenceEquals(target, _active)) UpdateTargetUi();
             DockList.Items.Refresh();
         }
@@ -2445,6 +2897,7 @@ public partial class MainWindow : Window
     {
         "ok" => "OK",
         "running" => "RUNNING",
+        "roblox_unsupported" => "UNSUPPORTED",
         "no_target" => "NO TARGET",
         "script_error" => "SCRIPT ERR",
         "compile_error" => "COMPILE ERR",
@@ -2454,6 +2907,8 @@ public partial class MainWindow : Window
         "timeout" => "TIMEOUT",
         "engine_crash" => "NO JSON",
         "python_missing" => "NO PYTHON",
+        "executor_error" => "ENGINE ERR",
+        "artifact_error" => "ARTIFACT ERR",
         "restore_failed" => "RESTORE ERR",
         "launcher_error" => "LAUNCH ERR",
         "not_injected" => "NOT INJECTED",
@@ -2468,6 +2923,7 @@ public partial class MainWindow : Window
         {
             case "ok": return $"Injected in {FmtElapsed(r.Elapsed)}s";
             case "running": return $"Started in {FmtElapsed(r.Elapsed)}s · still running";
+            case "roblox_unsupported": return "Roblox build not supported - open the Haumea Loader to update";
             case "compile_error": return "Luau compile failed";
             case "compat_error": return "HTTP fetch failed on host";
             case "script_error": return "Script raised an error in Roblox";
@@ -2480,6 +2936,8 @@ public partial class MainWindow : Window
             case "timeout": return "Engine process timed out";
             case "engine_crash": return "Engine returned no JSON";
             case "python_missing": return "Python runtime missing";
+            case "executor_error": return "Engine error";
+            case "artifact_error": return "Artifact missing";
             case "launcher_error": return "Launcher failed";
             case "restore_failed": return "CoreGui restore failed";
             case "not_injected": return "Run Inject first";
@@ -2489,6 +2947,7 @@ public partial class MainWindow : Window
 
     private static string ShortError(EngineResult r) => r.Status.ToLowerInvariant() switch
     {
+        "roblox_unsupported" => "ROBLOX UNSUPPORTED",
         "no_target" => "POOL EMPTY",
         "script_error" => "SCRIPT ERROR",
         "compile_error" => "COMPILE ERROR",
@@ -2522,6 +2981,13 @@ public partial class MainWindow : Window
             return;
         }
         var target = _active;
+        if (!target.VersionSupported)
+        {
+            Toast(RobloxCompat.UnsupportedMessage(target.Version), error: true);
+            UpdateInjectButton();
+            UpdateRunButton();
+            return;
+        }
         if (IsTargetInjected(target))
         {
             UpdateInjectButton();
@@ -2545,12 +3011,26 @@ public partial class MainWindow : Window
             if (!auto) Toast("A launch is already running - wait for it to finish before injecting.", error: true);
             return;
         }
+        if (!target.VersionSupported)
+        {
+            var blocked = new InjectResult
+            {
+                Ok = false,
+                Status = "roblox_unsupported",
+                Error = RobloxCompat.UnsupportedMessage(target.Version)
+            };
+            ApplyInjectResult(target, blocked, auto);
+            UpdateTitleStatus();
+            UpdateInjectButton();
+            UpdateRunButton();
+            return;
+        }
         _injectBusy = true;
         UpdateInjectButton();
         UpdateRunButton();
         if (!_busy)
         {
-            StatusDot.Fill = B("#E8BD6B");
+            StatusDot.Fill = Res("WarningBrush", "#E8BD6B");
             StatusText.Text = "INJECTING";
         }
         if (auto) Toast($"Auto Inject - injecting into PID {target.Pid}…");
@@ -2590,7 +3070,9 @@ public partial class MainWindow : Window
         target.Ready = r.Ok;
         if (r.PoolLeft.HasValue) target.PoolLeft = r.PoolLeft;
         if (r.Status == "no_target") target.PoolLeft = 0;
-        target.Error = r.Ok ? "" : ShortInjectError(r);
+        target.Error = r.Ok ? "" : (r.Status == "roblox_unsupported" && !string.IsNullOrWhiteSpace(r.Error)
+            ? r.Error!
+            : ShortInjectError(r));
         if (ReferenceEquals(target, _active)) UpdateTargetUi();
         DockList.Items.Refresh();
 
@@ -2624,6 +3106,7 @@ public partial class MainWindow : Window
     private static string InjectHeadlineFor(InjectResult r) => r.Status switch
     {
         "injected" => $"Injected in {FmtElapsed(r.Elapsed)}s",
+        "roblox_unsupported" => "Roblox build not supported - open the Haumea Loader to update",
         "attach_failed" => "Could not open the Roblox process",
         "roblox_not_ready" => "Roblox CoreGui not ready",
         "no_target" => "No fresh injection targets left - restart Roblox",
@@ -2641,6 +3124,7 @@ public partial class MainWindow : Window
 
     private static string ShortInjectError(InjectResult r) => r.Status switch
     {
+        "roblox_unsupported" => "ROBLOX UNSUPPORTED",
         "no_target" => "POOL EMPTY",
         "attach_failed" => "ATTACH ERR",
         "roblox_not_ready" => "NOT READY",
@@ -2665,7 +3149,7 @@ public partial class MainWindow : Window
         AutoOnAttachBox.IsChecked = _settings.AutoExecuteOnAttach;
         AutoIntervalBox.Text = interval.ToString("0.#", CultureInfo.InvariantCulture);
         AutoIntervalHint.Text = "Allowed range: 1 to 120 seconds.";
-        AutoIntervalHint.Foreground = B("#7C879B");
+        AutoIntervalHint.Foreground = Res("TextMuted", "#7C879B");
         PopulateAutoScripts();
         _autoClock.Restart();
         _autoUiInit = true;
@@ -2721,17 +3205,17 @@ public partial class MainWindow : Window
         {
             string activeName = _activeTab?.DisplayTitle ?? "none";
             AutoScriptHint.Text = $"Follows the active Orbit tab (currently {activeName}).";
-            AutoScriptHint.Foreground = B("#7C879B");
+            AutoScriptHint.Foreground = Res("TextMuted", "#7C879B");
             return;
         }
         if (ResolveAutoScriptPath(configured) == null)
         {
             AutoScriptHint.Text = "Saved script not found: " + Path.GetFileName(configured) + ". Pick another script or switch back to the active Orbit tab.";
-            AutoScriptHint.Foreground = B("#E8BD6B");
+            AutoScriptHint.Foreground = Res("WarningBrush", "#E8BD6B");
             return;
         }
         AutoScriptHint.Text = $"Runs {Path.GetFileName(configured)} from the Kuiper belt on every cycle.";
-        AutoScriptHint.Foreground = B("#7C879B");
+        AutoScriptHint.Foreground = Res("TextMuted", "#7C879B");
     }
 
     private string? ResolveAutoScriptPath(string configured)
@@ -2791,7 +3275,7 @@ public partial class MainWindow : Window
         AutoIntervalHint.Text = wasClamped
             ? $"Adjusted to {clamped.ToString("0.#", CultureInfo.InvariantCulture)}s (allowed range: 1 to 120 seconds)."
             : $"Interval set to {clamped.ToString("0.#", CultureInfo.InvariantCulture)}s.";
-        AutoIntervalHint.Foreground = wasClamped ? B("#E8BD6B") : B("#5FD3A5");
+        AutoIntervalHint.Foreground = wasClamped ? Res("WarningBrush", "#E8BD6B") : Res("SuccessBrush", "#5FD3A5");
         UpdateAutoUi();
         if (announce) Toast($"Auto-Execute interval: {clamped.ToString("0.#", CultureInfo.InvariantCulture)}s");
     }
@@ -2803,7 +3287,7 @@ public partial class MainWindow : Window
         {
             AutoIntervalBox.Text = _auto.IntervalSeconds.ToString("0.#", CultureInfo.InvariantCulture);
             AutoIntervalHint.Text = "Enter a number between 1 and 120.";
-            AutoIntervalHint.Foreground = B("#F07A93");
+            AutoIntervalHint.Foreground = Res("DangerBrush", "#F07A93");
             AutoIntervalBox.Focus();
             AutoIntervalBox.SelectAll();
             return;
@@ -2917,7 +3401,8 @@ public partial class MainWindow : Window
         MaybeAutoInject();
 
         if (!_auto.Enabled) return;
-        bool targetBusy = _busy || _probeBusy || _injectBusy || _launchQueue.Count > 0;
+        bool targetBusy = _busy || _probeBusy || _injectBusy || _launchQueue.Count > 0
+            || (_active != null && !_active.VersionSupported);
         bool due = _auto.Advance(delta, _licensed, _active != null, targetBusy);
         if (due) _ = StartAutoCycleAsync();
         UpdateAutoUi(lightweight: true);
@@ -2929,6 +3414,17 @@ public partial class MainWindow : Window
         if (_injectBusy || _busy || _probeBusy || _launchQueue.Count > 0) return;
         var target = _active;
         if (target == null || IsTargetInjected(target)) return;
+        if (!target.VersionSupported)
+        {
+            if (_autoInjectFailed.Add(target.Pid))
+            {
+                target.Error = RobloxCompat.UnsupportedMessage(target.Version);
+                if (ReferenceEquals(target, _active)) UpdateTargetUi();
+                DockList.Items.Refresh();
+                Toast("Auto Inject blocked - Roblox build not supported. Open the Haumea Loader to update.", error: true);
+            }
+            return;
+        }
         if (_autoInjectFailed.Contains(target.Pid)) return;
         _ = RunInjectAsync(target, auto: true);
     }
@@ -2988,6 +3484,11 @@ public partial class MainWindow : Window
                 FailAutoCycle(label, "No Roblox instance docked.");
                 return;
             }
+            if (!_active.VersionSupported)
+            {
+                FailAutoCycle(label, "Roblox build not supported by this Haumea build. Open the Haumea Loader to update.");
+                return;
+            }
             if (_injectBusy)
             {
                 FailAutoCycle(label, "Inject is running - waiting for it to finish.");
@@ -3034,10 +3535,10 @@ public partial class MainWindow : Window
         if (AutoStateText == null || AutoChip == null || _auto == null) return;
         bool enabled = _auto.Enabled;
         string headline = _auto.StateHeadline();
-        Brush stateBrush = !enabled ? B("#7C879B")
-            : _auto.State == AutoRunState.Running ? B("#E8BD6B")
-            : _auto.State is AutoRunState.PausedLocked or AutoRunState.PausedNoTarget ? B("#E8BD6B")
-            : B("#5FD3A5");
+        Brush stateBrush = !enabled ? Res("TextMuted", "#7C879B")
+            : _auto.State == AutoRunState.Running ? Res("WarningBrush", "#E8BD6B")
+            : _auto.State is AutoRunState.PausedLocked or AutoRunState.PausedNoTarget ? Res("WarningBrush", "#E8BD6B")
+            : Res("SuccessBrush", "#5FD3A5");
         AutoStateText.Text = headline;
         AutoStateText.Foreground = stateBrush;
         AutoStateDetailText.Text = _auto.StateDetail(_active != null, _licensed);
@@ -3058,8 +3559,8 @@ public partial class MainWindow : Window
                 : _auto.State is AutoRunState.PausedLocked or AutoRunState.PausedNoTarget ? "AUTO · PAUSED"
                 : $"AUTO · {_auto.SecondsToNext.ToString("0.0", CultureInfo.InvariantCulture)}s";
             AutoChipText.Text = chipText;
-            AutoChipDot.Fill = _auto.State == AutoRunState.Waiting ? B("#5FD3A5") : B("#E8BD6B");
-            AutoChip.BorderBrush = _auto.State == AutoRunState.Running ? B("#66E8BD6B") : B("#FF2C3647");
+            AutoChipDot.Fill = _auto.State == AutoRunState.Waiting ? Res("SuccessBrush", "#5FD3A5") : Res("WarningBrush", "#E8BD6B");
+            AutoChip.BorderBrush = _auto.State == AutoRunState.Running ? Res("WarningSoftBrush", "#66E8BD6B") : Res("PanelBorderBrush", "#FF2C3647");
         }
 
         if (lightweight) return;
@@ -3145,8 +3646,8 @@ public partial class MainWindow : Window
         if (MultiGuardText == null || MultiGuardDot == null) return;
         bool held = heldOverride ?? _multiGuard.IsHeld;
         MultiGuardText.Text = held ? "MULTI-INSTANCE GUARD ACTIVE" : "MULTI-INSTANCE GUARD OFF";
-        MultiGuardText.Foreground = held ? B("#6EE7B7") : B("#E8BD6B");
-        MultiGuardDot.Fill = held ? B("#6EE7B7") : B("#E8BD6B");
+        MultiGuardText.Foreground = held ? Res("SuccessBrush", "#6EE7B7") : Res("WarningBrush", "#E8BD6B");
+        MultiGuardDot.Fill = held ? Res("SuccessBrush", "#6EE7B7") : Res("WarningBrush", "#E8BD6B");
         MultiGuardText.ToolTip = held
             ? "Haumea holds the ROBLOX_singletonEvent mutex so several Roblox players can run side by side."
             : "The multi-instance mutex is not held yet; launching an account tries again.";
@@ -3568,16 +4069,33 @@ public partial class MainWindow : Window
         item.SetLastResult(true, $"Executing on PID {pid}…", warn: true);
 
         EngineResult result;
-        using (InjectVeil.TryShow(pid))
+        string? artifact = null;
+        double timeout = Math.Clamp(_settings.TimeoutSeconds, 1.0, 120.0);
+        try
         {
-            try
+            var prep = await EngineRunner.PrepareAsync(_settings.ResolvePython(), pid, source);
+            if (!prep.Ok)
             {
-                double timeout = Math.Clamp(_settings.TimeoutSeconds, 1.0, 120.0);
-                result = await EngineRunner.LaunchAsync(_settings.ResolvePython(), pid, source, timeout);
+                result = new EngineResult { Ok = false, Status = prep.Status, Error = prep.Error, Elapsed = prep.Elapsed };
             }
-            catch (Exception ex)
+            else
             {
-                result = new EngineResult { Ok = false, Status = "launcher_error", Error = ex.Message };
+                artifact = prep.Artifact;
+                using (InjectVeil.TryShow(pid))
+                {
+                    result = await EngineRunner.LaunchArtifactAsync(_settings.ResolvePython(), pid, artifact!, timeout);
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            result = new EngineResult { Ok = false, Status = "launcher_error", Error = ex.Message };
+        }
+        finally
+        {
+            if (!string.IsNullOrEmpty(artifact))
+            {
+                try { File.Delete(artifact!); } catch { /* temp cleanup is best effort */ }
             }
         }
         item.SetExecuting(false);
@@ -3644,13 +4162,14 @@ public partial class MainWindow : Window
         Toast($"@{item.Username} · closed PID {pid}");
     }
 
-    private void MultiRemove_Click(object sender, RoutedEventArgs e)
+    private async void MultiRemove_Click(object sender, RoutedEventArgs e)
     {
         if (sender is not FrameworkElement { DataContext: RobloxAccountItem item }) return;
         if (!item.CanRemove) return;
-        var answer = MessageBox.Show(this, $"Remove @{item.Username} from Haumea?\n\nThe saved Roblox session will be deleted from this PC.",
-            "Haumea", MessageBoxButton.YesNo, MessageBoxImage.Question);
-        if (answer != MessageBoxResult.Yes) return;
+        var answer = await ShowConfirmAsync("Remove account",
+            $"Remove @{item.Username} from Haumea?\n\nThe saved Roblox session will be deleted from this PC.",
+            "Remove", null, "Cancel", danger: true);
+        if (answer != ConfirmResult.Primary) return;
         RemoveMultiAccount(item);
     }
 
@@ -4158,16 +4677,235 @@ public partial class MainWindow : Window
     private void PopulateConfig()
     {
         if (PythonPathBox == null) return;
-        PythonPathBox.Text = _settings.PythonPath;
-        TimeoutBox.Text = _settings.TimeoutSeconds.ToString("0.###", CultureInfo.InvariantCulture);
-        AutoDockBox.IsChecked = _settings.AutoDock;
-        UpdateLicenseCard();
-        UpdateResolvedPython();
-        EngineDirText.Text = HaumeaPaths.EngineDir;
-        DataDirText.Text = HaumeaPaths.DataDir;
-        TimeoutChip.Text = _settings.TimeoutSeconds.ToString("0.0", CultureInfo.InvariantCulture) + "s";
-        ConfigSavedText.Text = "";
-        PythonTestText.Text = "";
+        _configPopulating = true;
+        try
+        {
+            PythonPathBox.Text = _settings.PythonPath;
+            TimeoutBox.Text = _settings.TimeoutSeconds.ToString("0.###", CultureInfo.InvariantCulture);
+            AutoDockBox.IsChecked = _settings.AutoDock;
+            UpdateLicenseCard();
+            UpdateResolvedPython();
+            EngineDirText.Text = HaumeaPaths.EngineDir;
+            DataDirText.Text = HaumeaPaths.DataDir;
+            TimeoutChip.Text = _settings.TimeoutSeconds.ToString("0.0", CultureInfo.InvariantCulture) + "s";
+            ConfigSavedText.Text = "";
+            PythonTestText.Text = "";
+
+            AutoInjectToggle.IsChecked = _settings.AutoInject;
+            _selectedTheme = (ThemeService.Find(_settings.Theme) ?? ThemeService.Themes[0]).Id;
+            _selectedAccent = string.IsNullOrWhiteSpace(_settings.AccentColour) ? "white" : _settings.AccentColour.Trim().ToLowerInvariant();
+            var tile = FindThemeTile(_selectedTheme);
+            if (tile != null) tile.IsChecked = true;
+            var swatch = FindAccentSwatch(_selectedAccent);
+            if (swatch != null) swatch.IsChecked = true;
+            SelectComboTag(MenuKeyBox, _settings.MenuKey);
+            SelectComboTag(UiFontBox, _settings.UiFontFamily);
+            SelectComboTag(CodeFontBox, _settings.CodeFontFamily);
+            SelectComboTag(UiScaleBox, ((int)Math.Round(_settings.UiScale)).ToString(CultureInfo.InvariantCulture));
+            SelectComboTag(LanguageBox, _settings.Language);
+            AnimationsToggle.IsChecked = _settings.Animations;
+            WatermarkToggle.IsChecked = _settings.Watermark;
+            NotificationsToggle.IsChecked = _settings.Notifications;
+            UnlockFpsToggle.IsChecked = _settings.UnlockFps;
+            AutoAttachToggle.IsChecked = _settings.AutoAttach;
+            ConfirmClearToggle.IsChecked = _settings.ConfirmClear;
+            DimSlider.Value = Math.Clamp(_settings.Dim, 0, 100);
+            DimValueText.Text = $"{(int)Math.Round(DimSlider.Value)}%";
+            FrostedToggle.IsChecked = _settings.FrostedPanels;
+            EditorFontSlider.Value = Math.Clamp(_settings.EditorFontSize, 10, 22);
+            EditorFontValueText.Text = $"{(int)Math.Round(EditorFontSlider.Value)} DIP";
+            WrapLinesToggle.IsChecked = _settings.WrapLongLines;
+            ApplyConfigThemeFooter();
+        }
+        finally
+        {
+            _configPopulating = false;
+        }
+    }
+
+    private RadioButton? FindThemeTile(string id) => id.ToLowerInvariant() switch
+    {
+        "default" => ThemeDefault,
+        "starry" => ThemeStarry,
+        "matterhorn" => ThemeMatterhorn,
+        "snowalps" => ThemeSnowAlps,
+        "ocean" => ThemeOcean,
+        _ => ThemeLight
+    };
+
+    private RadioButton? FindAccentSwatch(string id) => id.ToLowerInvariant() switch
+    {
+        "pink" => AccentPink,
+        "green" => AccentGreen,
+        "yellow" => AccentYellow,
+        "blue" => AccentBlue,
+        "purple" => AccentPurple,
+        _ => AccentWhite
+    };
+
+    private static string ComboTag(ComboBox? box, string fallback)
+    {
+        if (box?.SelectedItem is ComboBoxItem { Tag: not null } item)
+            return item.Tag.ToString() ?? fallback;
+        return fallback;
+    }
+
+    private static void SelectComboTag(ComboBox? box, string? tag)
+    {
+        if (box == null || box.Items.Count == 0) return;
+        for (int i = 0; i < box.Items.Count; i++)
+        {
+            if (box.Items[i] is ComboBoxItem item && string.Equals(item.Tag?.ToString(), tag, StringComparison.OrdinalIgnoreCase))
+            {
+                box.SelectedIndex = i;
+                return;
+            }
+        }
+        if (box.SelectedIndex < 0) box.SelectedIndex = 0;
+    }
+
+    private void ApplyConfigThemeFooter()
+    {
+        if (ThemeFooterText != null)
+            ThemeFooterText.Text = "theme: " + ThemeService.Current.Name;
+    }
+
+    private void ApplyUiScale()
+    {
+        if (RootBorder == null || _settings == null) return;
+        double scale = Math.Clamp(_settings.UiScale, 80, 125) / 100.0;
+        RootBorder.LayoutTransform = Math.Abs(scale - 1.0) < 0.001 ? Transform.Identity : new ScaleTransform(scale, scale);
+    }
+
+    private void Option_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_configPopulating || !IsLoaded) return;
+        ApplyOptionsPreview();
+        ScheduleOptionsCommit(immediate: false);
+    }
+
+    private void ThemeTile_Checked(object sender, RoutedEventArgs e)
+    {
+        if (sender is FrameworkElement { Tag: string id } && id.Length > 0)
+            _selectedTheme = id;
+        if (_configPopulating || !IsLoaded) return;
+        ApplyOptionsPreview();
+        ScheduleOptionsCommit(immediate: true);
+    }
+
+    private void AccentSwatch_Checked(object sender, RoutedEventArgs e)
+    {
+        if (sender is FrameworkElement { Tag: string id } && id.Length > 0)
+            _selectedAccent = id;
+        if (_configPopulating || !IsLoaded) return;
+        ApplyOptionsPreview();
+        ScheduleOptionsCommit(immediate: true);
+    }
+
+    private void DimSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (DimValueText != null) DimValueText.Text = $"{(int)Math.Round(e.NewValue)}%";
+        if (_configPopulating || !IsLoaded) return;
+        ApplyOptionsPreview();
+        ScheduleOptionsCommit(immediate: false);
+    }
+
+    private void EditorFontSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (EditorFontValueText != null) EditorFontValueText.Text = $"{(int)Math.Round(e.NewValue)} DIP";
+        if (_configPopulating || !IsLoaded) return;
+        ApplyOptionsPreview();
+        ScheduleOptionsCommit(immediate: false);
+    }
+
+    private void ScheduleOptionsCommit(bool immediate)
+    {
+        _optionsCommitTimer.Stop();
+        if (immediate) CommitOptions();
+        else _optionsCommitTimer.Start();
+    }
+
+    private void CommitOptions()
+    {
+        _optionsCommitTimer.Stop();
+        if (!SyncOptionsFromUi()) return;
+        _settings.Save();
+        ThemeService.Apply(_settings, settingsMode: NavConfig.IsChecked == true, writeShared: true);
+        ApplyUiScale();
+        ApplyConfigThemeFooter();
+    }
+
+    private bool SyncOptionsFromUi()
+    {
+        if (_settings == null || PythonPathBox == null) return false;
+        _settings.Theme = _selectedTheme;
+        _settings.AccentColour = _selectedAccent;
+        _settings.MenuKey = ComboTag(MenuKeyBox, _settings.MenuKey);
+        _settings.UiFontFamily = ComboTag(UiFontBox, _settings.UiFontFamily);
+        _settings.CodeFontFamily = ComboTag(CodeFontBox, _settings.CodeFontFamily);
+        if (double.TryParse(ComboTag(UiScaleBox, "100"), NumberStyles.Float, CultureInfo.InvariantCulture, out double scale))
+            _settings.UiScale = scale;
+        _settings.Language = ComboTag(LanguageBox, _settings.Language);
+        _settings.Animations = AnimationsToggle?.IsChecked == true;
+        _settings.Watermark = WatermarkToggle?.IsChecked == true;
+        _settings.Notifications = NotificationsToggle?.IsChecked == true;
+        _settings.UnlockFps = UnlockFpsToggle?.IsChecked == true;
+        _settings.AutoAttach = AutoAttachToggle?.IsChecked == true;
+        _settings.ConfirmClear = ConfirmClearToggle?.IsChecked == true;
+        _settings.Dim = DimSlider?.Value ?? _settings.Dim;
+        _settings.FrostedPanels = FrostedToggle?.IsChecked == true;
+        _settings.EditorFontSize = EditorFontSlider?.Value ?? _settings.EditorFontSize;
+        _settings.WrapLongLines = WrapLinesToggle?.IsChecked == true;
+        return true;
+    }
+
+    private void ApplyOptionsPreview()
+    {
+        if (!SyncOptionsFromUi()) return;
+        ThemeService.Apply(_settings, settingsMode: NavConfig.IsChecked == true, writeShared: false);
+        ApplyUiScale();
+        ApplyConfigThemeFooter();
+    }
+
+    private void ApplyOptionsBtn_Click(object sender, RoutedEventArgs e)
+    {
+        CommitOptions();
+        Toast("Options applied");
+    }
+
+    private void KillRobloxBtn_Click(object sender, RoutedEventArgs e)
+    {
+        int killed = 0;
+        foreach (string name in new[] { "RobloxPlayerBeta", "RobloxPlayerLauncher" })
+        {
+            foreach (var proc in Process.GetProcessesByName(name))
+            {
+                try
+                {
+                    if (!proc.HasExited) { proc.Kill(); killed++; }
+                }
+                catch
+                {
+                    // A process that already exited or is protected is skipped.
+                }
+                finally
+                {
+                    proc.Dispose();
+                }
+            }
+        }
+        Toast(killed > 0 ? $"Killed {killed} Roblox process(es)" : "No Roblox process running", error: killed == 0);
+    }
+
+    private void KillHaumeaBtn_Click(object sender, RoutedEventArgs e)
+    {
+        int self = Environment.ProcessId;
+        foreach (var proc in Process.GetProcessesByName("Haumea"))
+        {
+            if (proc.Id == self) { proc.Dispose(); continue; }
+            try { proc.Kill(); } catch { /* best effort */ } finally { proc.Dispose(); }
+        }
+        Close();
     }
 
     private string ResolvePythonFromBox()
@@ -4182,7 +4920,7 @@ public partial class MainWindow : Window
         string resolved = ResolvePythonFromBox();
         bool found = EngineRunner.IsInterpreterAvailable(resolved);
         PythonResolvedText.Text = "Resolved: " + resolved + (found ? "" : "  (not found on disk)");
-        PythonResolvedText.Foreground = found ? B("#C7D2F0") : B("#FFD166");
+        PythonResolvedText.Foreground = found ? Res("TextSecondary", "#C7D2F0") : Res("WarningBrush", "#FFD166");
     }
 
     private void PythonAutoBtn_Click(object sender, RoutedEventArgs e)
@@ -4190,16 +4928,16 @@ public partial class MainWindow : Window
         PythonPathBox.Text = "auto";
         UpdateResolvedPython();
         PythonTestText.Text = "Set to auto — save settings to apply.";
-        PythonTestText.Foreground = B("#79E2FF");
+        PythonTestText.Foreground = Res("AccentCyan", "#79E2FF");
     }
 
     private async void PythonTestBtn_Click(object sender, RoutedEventArgs e)
     {
         PythonTestText.Text = "Testing interpreter…";
-        PythonTestText.Foreground = B("#79E2FF");
+        PythonTestText.Foreground = Res("AccentCyan", "#79E2FF");
         var (ok, message) = await EngineRunner.TestPythonAsync(ResolvePythonFromBox());
         PythonTestText.Text = message;
-        PythonTestText.Foreground = ok ? B("#6EE7B7") : B("#FF9FB8");
+        PythonTestText.Foreground = ok ? Res("SuccessBrush", "#6EE7B7") : Res("ErrorTextBrush", "#FF9FB8");
     }
 
     private void SaveConfigBtn_Click(object sender, RoutedEventArgs e)
@@ -4208,7 +4946,7 @@ public partial class MainWindow : Window
         if (!double.TryParse(rawTimeout, NumberStyles.Float, CultureInfo.InvariantCulture, out double timeout) || timeout < 1.0 || timeout > 120.0)
         {
             ConfigSavedText.Text = "Timeout must be a number between 1 and 120 seconds.";
-            ConfigSavedText.Foreground = B("#FF9FB8");
+            ConfigSavedText.Foreground = Res("ErrorTextBrush", "#FF9FB8");
             return;
         }
         string py = (PythonPathBox.Text ?? "").Trim();
@@ -4220,7 +4958,7 @@ public partial class MainWindow : Window
         UpdateResolvedPython();
         TimeoutChip.Text = timeout.ToString("0.0", CultureInfo.InvariantCulture) + "s";
         ConfigSavedText.Text = "Saved at " + DateTime.Now.ToString("HH:mm:ss");
-        ConfigSavedText.Foreground = B("#6EE7B7");
+        ConfigSavedText.Foreground = Res("SuccessBrush", "#6EE7B7");
         Toast("Settings saved");
     }
 }

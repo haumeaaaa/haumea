@@ -29,7 +29,7 @@ RUN_TIMEOUT = 10.0
 ROUND_IDLE = 1.5
 # A heavy VM chunk (1 MB+) computes silently for over a second before calling the
 # next loadstring; give that round enough silence to reach the next log line.
-ROUND_IDLE_BIG = 4.0
+ROUND_IDLE_BIG = 2.5
 TOTAL_BUDGET = 55.0
 MAX_ROUNDS = 20
 MAX_FETCH_PER_URL = 2
@@ -44,6 +44,15 @@ def is_analytics_source(src):
     if "reporterid" in head and "heartbeatinterval" in head and "scriptblox.com/ingest" in head:
         return True
     return False
+
+
+_PROBE_RE = re.compile(
+    r'^\s*local _=\d+ local t=\{\} for i=1,8 do t\[i\]=\(["\'][A-Za-z0-9_-]+["\']\):sub\(1,i\) end return\s*$')
+
+
+def is_probe_source(src):
+    """LuaGuard ships this tiny no-op chunk when it refuses a delivery request."""
+    return bool(src) and len(src) <= 256 and bool(_PROBE_RE.match(src))
 
 
 def is_vm_wrapper(src):
@@ -61,7 +70,7 @@ def select_payload(sources):
     has no runtime loadstring).
     """
     items = [(i, s) for i, s in enumerate(sources)
-             if s and s.strip() and not is_analytics_source(s)]
+             if s and s.strip() and not is_analytics_source(s) and not is_probe_source(s)]
     if not items:
         return None, -1
     max_idx, max_src = max(items, key=lambda it: len(it[1]))
@@ -238,6 +247,14 @@ local function __lookup(key, occ)
   end
   return nil
 end
+local __fallback_rows = __FALLBACK__
+local function __lookup_fb(method, url)
+  for i = 1, #__fallback_rows do
+    local r = __fallback_rows[i]
+    if r.m == method and r.u == url then return r end
+  end
+  return nil
+end
 
 local function log_headers(t)
   if type(t) ~= "table" then return "" end
@@ -256,6 +273,11 @@ local function do_req(method, url, body, headers)
   local occ = __occ[key] or 0
   __occ[key] = occ + 1
   local r = __lookup(key, occ)
+  if not r then
+    -- Bodies with a fresh nonce per run never match the exact key; reuse the
+    -- last real response for the same method+URL (LuaGuard delivery, polls).
+    r = __lookup_fb(method, url)
+  end
   if not r then
     log("MISS", hx(method), hx(url), occ, hasBody and hx(bstr) or "-")
     return { StatusCode = 0, StatusMessage = "Unresolved", Success = false, Headers = {}, Body = "" }, false
@@ -474,6 +496,16 @@ function loadfile(_) error("loadfile is not available", 0) end
 
 math = {}
 for k, v in pairs(__real_math) do math[k] = v end
+-- Deterministic PRNG: each resolve round is a fresh process, and request nonces
+-- must repeat across rounds so cached responses (bound to the nonce) replay.
+function math.random(m, n)
+  __seed = (__seed * 1103515245 + 12345) % 2147483648
+  local r = __seed / 2147483648
+  if m == nil then return r end
+  if n == nil then return math.floor(r * m) + 1 end
+  return math.floor(r * (n - m + 1)) + m
+end
+function math.randomseed(s) __seed = math.floor(tonumber(s) or 0) % 2147483648 end
 
 os = {}
 for k, v in pairs(__real_os) do os[k] = v end
@@ -707,7 +739,7 @@ game = setmetatable({}, {
   __index = function(_, k)
     if __debug_access then log("GAME_GET", k) end
     if k == "PlaceId" then return __PLACEID__ end
-    if k == "GameId" then return 0 end
+    if k == "GameId" then return __GAMEID__ end
     if k == "JobId" then return "00000000-0000-0000-0000-000000000000" end
     if k == "IsA" then return function(_, c) return c == "DataModel" end end
     if k == "IsLoaded" then return function() return true end end
@@ -855,7 +887,7 @@ Font.fromEnum = Font.new
 '''
 
 
-def _build_harness(responses, hwid, debug=False, place_id=142823291):
+def _build_harness(responses, hwid, debug=False, place_id=142823291, last_by_url=None, game_id=None):
     parts = []
     for (key, occ), r in responses.items():
         hdrs = []
@@ -868,9 +900,24 @@ def _build_harness(responses, hwid, debug=False, place_id=142823291):
                _lua_long(str(r.get("body") or "")))
         )
     table = "{" + ",".join(parts) + "}"
+    fb_parts = []
+    for (fm, fu), r in (last_by_url or {}).items():
+        if not isinstance(r, dict):
+            continue
+        hdrs = []
+        for hk, hv in (r.get("headers") or {}).items():
+            hdrs.append("[%s]=%s" % (_lua_quote(str(hk)), _lua_quote(str(hv))))
+        fb_parts.append(
+            "{m=%s,u=%s,status=%d,reason=%s,headers={%s},body=%s}"
+            % (_lua_quote(str(fm)), _lua_quote(str(fu)),
+               int(r.get("status") or 0), _lua_quote(str(r.get("reason") or "OK")),
+               ",".join(hdrs), _lua_long(str(r.get("body") or "")))
+        )
     h = HARNESS.replace("__HWID__", _lua_quote(hwid))
     h = h.replace("__PLACEID__", str(int(place_id)))
+    h = h.replace("__GAMEID__", str(int(game_id if game_id is not None else place_id)))
     h = h.replace("__RESPONSES__", table)
+    h = h.replace("__FALLBACK__", "{" + ",".join(fb_parts) + "}")
     h = h.replace("local function log(...)", "local __debug_access = %s\nlocal function log(...)" % ("true" if debug else "false"), 1)
     return h
 
@@ -1054,7 +1101,7 @@ def _parse_luau_out(raw):
     return reqs, misses, loadstrings, result, ls_errors
 
 
-def resolve(source, budget=None, debug=False, place_id=142823291):
+def resolve(source, budget=None, debug=False, place_id=142823291, game_id=None):
     """Execute `source` on the host until its loadstring chain settles.
 
     Returns dict: ok, source (last captured payload), loadstrings (lengths),
@@ -1093,7 +1140,8 @@ def resolve(source, budget=None, debug=False, place_id=142823291):
                 error = "time budget exceeded"
                 break
             rounds = rnd + 1
-            harness = _build_harness(responses, hwid, debug=debug, place_id=place_id)
+            harness = _build_harness(responses, hwid, debug=debug, place_id=place_id,
+                                     last_by_url=last_by_url, game_id=game_id)
             code = harness + "\n" + WRAP.replace("__USER_SOURCE__", source)
             with open(script_path, "w", encoding="utf-8", newline="\n") as f:
                 f.write(code)
@@ -1161,6 +1209,7 @@ def resolve(source, budget=None, debug=False, place_id=142823291):
             # Fetch any request whose response is not cached yet.
             occ = {}
             added = 0
+            added_bodies = []
             round_log_start = len(request_log)
             for rq in reqs:
                 key = _req_key(rq["method"], rq["url"], rq["body"] is not None, rq["body"] or "")
@@ -1173,6 +1222,8 @@ def resolve(source, budget=None, debug=False, place_id=142823291):
                     # Polling endpoints (heartbeat) change the body every loop.
                     # Replay the last real response instead of fetching forever.
                     responses[(key, o)] = last_by_url[ukey]
+                    added_bodies.append(last_by_url[ukey].get("body") or "")
+                    added += 1
                     continue
                 if is_key_gate(rq["method"], rq["url"], rq["body"]):
                     if len(request_log) >= MAX_RESPONSES:
@@ -1182,6 +1233,7 @@ def resolve(source, budget=None, debug=False, place_id=142823291):
                     entry = _key_mock_entry(rq["url"], rq["body"], hwid)
                     responses[(key, o)] = entry
                     last_by_url[ukey] = entry
+                    added_bodies.append(entry["body"])
                     shown = rq["method"] + " " + _url_no_query(rq["url"])
                     if shown not in key_bypass_seen:
                         key_bypass_seen.add(shown)
@@ -1208,6 +1260,7 @@ def resolve(source, budget=None, debug=False, place_id=142823291):
                     }
                     responses[(key, o)] = entry
                     last_by_url[ukey] = entry
+                    added_bodies.append(resp["body"])
                     if len(resp["body"]) >= 200000:
                         big_pending = True
                     request_log.append({"method": rq["method"], "url": rq["url"][:220],
@@ -1222,6 +1275,7 @@ def resolve(source, budget=None, debug=False, place_id=142823291):
                     }
                     responses[(key, o)] = entry
                     last_by_url[ukey] = entry
+                    added_bodies.append("")
                     request_log.append({"method": rq["method"], "url": rq["url"][:220],
                                         "status": 0, "len": 0, "body": (rq["body"] or "")[:300],
                                         "headers": {}, "resp": str(ex)[:200]})
@@ -1238,6 +1292,10 @@ def resolve(source, budget=None, debug=False, place_id=142823291):
                 "timed_out": timed_out,
             })
             if added == 0:
+                break
+            if added_bodies and all(is_probe_source(b) for b in added_bodies):
+                # LuaGuard decoy delivery: the loader retries with a new nonce
+                # each round, so replaying it only hammers the endpoint.
                 break
             # Loop again: the replayed responses may unlock the next HTTP call.
         final, final_idx = select_payload(last_ls)

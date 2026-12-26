@@ -5,65 +5,41 @@
              IsHitTestVisible="False" Focusable="False" ClipToBounds="True">
 
     <Grid x:Name="Scene" ClipToBounds="True">
-        <!-- Deep space base -->
-        <Rectangle>
-            <Rectangle.Fill>
-                <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
-                    <GradientStop Color="#FF04060C" Offset="0"/>
-                    <GradientStop Color="#FF070B16" Offset="0.48"/>
-                    <GradientStop Color="#FF05070D" Offset="1"/>
-                </LinearGradientBrush>
-            </Rectangle.Fill>
-        </Rectangle>
+        <!-- Real photo layers (crossfade + slow Ken Burns pan/zoom), isolated in their own host so
+             slide z-ordering never competes with the veil or the procedural scene above. -->
+        <Grid x:Name="PhotoHost" Panel.ZIndex="0" ClipToBounds="True">
+            <Image x:Name="SlideA" Stretch="UniformToFill" RenderTransformOrigin="0.5,0.5" Opacity="0">
+                <Image.RenderTransform>
+                    <TransformGroup>
+                        <ScaleTransform x:Name="ScaleA" ScaleX="1.08" ScaleY="1.08"/>
+                        <TranslateTransform x:Name="MoveA"/>
+                    </TransformGroup>
+                </Image.RenderTransform>
+            </Image>
+            <Image x:Name="SlideB" Stretch="UniformToFill" RenderTransformOrigin="0.5,0.5" Opacity="0">
+                <Image.RenderTransform>
+                    <TransformGroup>
+                        <ScaleTransform x:Name="ScaleB" ScaleX="1.08" ScaleY="1.08"/>
+                        <TranslateTransform x:Name="MoveB"/>
+                    </TransformGroup>
+                </Image.RenderTransform>
+            </Image>
+        </Grid>
 
-        <!-- Static nebula haze -->
-        <Ellipse Width="1120" Height="1120" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,-640,-540,0" Opacity="0.55">
-            <Ellipse.Fill>
-                <RadialGradientBrush>
-                    <GradientStop Color="#387CC4FF" Offset="0"/>
-                    <GradientStop Color="#148CB5FF" Offset="0.48"/>
-                    <GradientStop Color="#00000000" Offset="1"/>
-                </RadialGradientBrush>
-            </Ellipse.Fill>
-        </Ellipse>
-        <Ellipse Width="920" Height="920" HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="-540,0,0,-620" Opacity="0.42">
-            <Ellipse.Fill>
-                <RadialGradientBrush>
-                    <GradientStop Color="#2C93A2FF" Offset="0"/>
-                    <GradientStop Color="#1093A2FF" Offset="0.5"/>
-                    <GradientStop Color="#00000000" Offset="1"/>
-                </RadialGradientBrush>
-            </Ellipse.Fill>
-        </Ellipse>
-        <Ellipse Width="720" Height="720" HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,-460,0,0" Opacity="0.24">
-            <Ellipse.Fill>
-                <RadialGradientBrush>
-                    <GradientStop Color="#267CC9FF" Offset="0"/>
-                    <GradientStop Color="#00000000" Offset="1"/>
-                </RadialGradientBrush>
-            </Ellipse.Fill>
-        </Ellipse>
+        <!-- Readability veil over the photograph, opacity driven by the Dim option -->
+        <Rectangle x:Name="DimVeil" Panel.ZIndex="1" Fill="#0A0E16" Opacity="0.5"/>
 
-        <!-- Parallax stars (procedural, frozen drawing layers) -->
-        <views:StarField x:Name="Stars"/>
-
-        <!-- Drifting planets -->
-        <Canvas x:Name="PlanetLayer" ClipToBounds="True">
-            <views:PlanetVisual x:Name="PlanetIce" Kind="Ice" Width="72" Height="72" Opacity="0.70"/>
-            <views:PlanetVisual x:Name="PlanetSand" Kind="Sand" Width="132" Height="132" Opacity="0.86"/>
-            <views:PlanetVisual x:Name="PlanetHero" Kind="Hero" Width="372" Height="372" Opacity="0.90"/>
-        </Canvas>
-
-        <!-- Readability veil: keeps chrome and text crisp over the scene -->
-        <Rectangle>
-            <Rectangle.Fill>
-                <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
-                    <GradientStop Color="#7004080F" Offset="0"/>
-                    <GradientStop Color="#0004080F" Offset="0.30"/>
-                    <GradientStop Color="#2604080F" Offset="0.72"/>
-                    <GradientStop Color="#9904060B" Offset="1"/>
-                </LinearGradientBrush>
-            </Rectangle.Fill>
-        </Rectangle>
+        <!-- Procedural autonomous scene layers (drawn above the veil so motion stays vivid) -->
+        <views:StarField x:Name="Stars" Panel.ZIndex="2" Visibility="Collapsed" Opacity="0"/>
+        <views:PlanetVisual x:Name="Planet" Panel.ZIndex="2" Width="380" Height="380" HorizontalAlignment="Right" VerticalAlignment="Top"
+                            Margin="0,64,58,0" Opacity="0" RenderTransformOrigin="0.5,0.5">
+            <views:PlanetVisual.RenderTransform>
+                <TransformGroup>
+                    <ScaleTransform x:Name="PlanetScale" ScaleX="1" ScaleY="1"/>
+                    <TranslateTransform x:Name="PlanetMove"/>
+                </TransformGroup>
+            </views:PlanetVisual.RenderTransform>
+        </views:PlanetVisual>
+        <views:ThemeScene x:Name="SceneAnim" Panel.ZIndex="2" Opacity="0"/>
     </Grid>
 </UserControl>

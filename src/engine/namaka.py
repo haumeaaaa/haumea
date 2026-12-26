@@ -1,4 +1,4 @@
-import ctypes, ctypes.wintypes as wt, os, random, struct, subprocess, sys, tempfile, time, uuid
+import ctypes, ctypes.wintypes as wt, json, os, random, struct, subprocess, sys, tempfile, time, uuid
 
 ENGINE = os.path.dirname(os.path.abspath(__file__))
 if ENGINE not in sys.path:
@@ -60,7 +60,7 @@ def wmem(h, addr, data):
     return wr.value
 
 
-def compile_luau(source):
+def compile_luau(source, opt="-O0"):
     # -O0 avoids FASTCALL/GETIMPORT opcodes whose builtin/environment ids are
     # compiler-version specific and can crash a mismatched Roblox Luau build.
     fd, path = tempfile.mkstemp(prefix="wave_exec_", suffix=".luau")
@@ -68,7 +68,7 @@ def compile_luau(source):
     try:
         with open(path, "w", encoding="utf-8", newline="\n") as f:
             f.write(source)
-        r = subprocess.run([LUAU_COMPILE, "--binary", "-g0", "-O0", path], capture_output=True, timeout=30)
+        r = subprocess.run([LUAU_COMPILE, "--binary", "-g1", opt, path], capture_output=True, timeout=30)
         if r.returncode != 0 or not r.stdout:
             msg = r.stderr.decode("utf-8", "replace").strip().replace(path, "script")
             raise RuntimeError("luau compile failed: " + (msg or "unknown error")[:400])
@@ -78,6 +78,32 @@ def compile_luau(source):
             os.unlink(path)
         except OSError:
             pass
+
+
+# -O1 constant views for debug.getconstant(s): O0 signature -> constant descriptors.
+# The executed chunk stays -O0; dbgconsts serves this table when the runtime proto
+# signature matches, reproducing the optimized constant layout Roblox would use.
+O1_CONSTS = {}
+O1_LAST_ERR = [None]
+
+
+def o1_consts_for(sig):
+    return O1_CONSTS.get(sig)
+
+
+def register_o1_constants(plain0, plain1):
+    try:
+        i0 = B.parse_module(plain0, 0)
+        i1 = B.parse_module(plain1, 0)
+        if i0["nfun"] != i1["nfun"]:
+            O1_LAST_ERR[0] = "nfun mismatch %d vs %d" % (i0["nfun"], i1["nfun"])
+            return
+        if len(O1_CONSTS) > 50000:
+            O1_CONSTS.clear()
+        for f0, f1 in zip(i0["funcs"], i1["funcs"]):
+            O1_CONSTS[B.proto_signature(f0)] = B.o1_constants(f1)
+    except Exception as e:
+        O1_LAST_ERR[0] = repr(e)
 
 
 def encode_bc(plain):
@@ -111,6 +137,10 @@ def build_container(source):
     h = blake3.blake3(enc).digest()
     if S.evaluate_bytes(sig) != int.from_bytes(h[4:16], "little"):
         raise RuntimeError("local signature verify failed")
+    try:
+        register_o1_constants(plain, compile_luau(source, "-O1"))
+    except Exception as e:
+        O1_LAST_ERR[0] = repr(e)
     return MAGIC + signed, enc
 
 
@@ -137,331 +167,12 @@ def machine_hwid():
     return hashlib.sha256(("haumea|" + "|".join(parts)).encode("utf-8")).hexdigest().upper()
 
 
-def _runtime_ls_prelude(sources):
-    if not sources:
-        return ""
-    entries = []
-    for s in sources:
-        s_norm = s.replace("\r\n", "\n").replace("\r", "\n")
-        raw = s_norm.encode("utf-8", "replace")
-        probe = raw[:24].hex()
-        entries.append(
-            "  {n=%d, p=%s, f=function(...)\n%s\nend}"
-            % (len(raw), C.lua_quote(probe), s_norm)
-        )
-    return (
-        "local __haumea_ls_entries\n"
-        "local function __haumea_ls_probe(s)\n"
-        "  local lim = #s\n"
-        "  if lim > 24 then lim = 24 end\n"
-        "  local t = {}\n"
-        "  for i = 1, lim do t[i] = string.format(\"%02x\", string.byte(s, i)) end\n"
-        "  return table.concat(t)\n"
-        "end\n"
-        "local function loadstring(src, name)\n"
-        "  if type(src) ~= \"string\" then return nil, \"loadstring: source must be a string\" end\n"
-        "  local n = #src\n"
-        "  local p = nil\n"
-        "  for i = 1, #__haumea_ls_entries do\n"
-        "    local e = __haumea_ls_entries[i]\n"
-        "    if e.n == n then\n"
-        "      if p == nil then p = __haumea_ls_probe(src) end\n"
-        "      if e.p == p then return e.f, name end\n"
-        "    end\n"
-        "  end\n"
-        "  return nil, \"Haumea: unresolved loadstring chunk (\" .. n .. \" bytes)\"\n"
-        "end\n"
-        "__haumea_ls_entries = {\n" + ",\n".join(entries) + "\n}\n"
-        "__haumea_env.loadstring = loadstring\n"
-        "__haumea_genv.loadstring = loadstring\n"
-    )
-
-
-def _runtime_http_prelude(entries):
-    if not entries:
-        return ""
-    rows = []
-    for e in entries:
-        hdrs = []
-        for hk, hv in (e.get("headers") or {}).items():
-            hdrs.append("[%s]=%s" % (C.lua_quote(str(hk)), C.lua_quote(str(hv))))
-        body = e.get("body")
-        b_lit = "nil" if body is None else C.lua_string(str(body))
-        rows.append(
-            "  {m=%s, u=%s, b=%s, s=%d, r=%s, h={%s}, d=%s}"
-            % (C.lua_quote(str(e.get("method") or "GET")),
-               C.lua_quote(str(e.get("url") or "")), b_lit,
-               int(e.get("status") or 0), C.lua_quote(str(e.get("reason") or "OK")),
-               ",".join(hdrs), C.lua_string(str(e.get("resp_body") or "")))
-        )
-    return (
-        "local __haumea_rt_http = {\n" + ",\n".join(rows) + "\n}\n"
-        "local function __haumea_http_find(method, url, body)\n"
-        "  method = tostring(method or \"GET\"):upper()\n"
-        "  url = tostring(url or \"\")\n"
-        "  for i = 1, #__haumea_rt_http do\n"
-        "    local e = __haumea_rt_http[i]\n"
-        "    if e.m == method and e.u == url then\n"
-        "      if body == nil then\n"
-        "        if e.b == nil then return e end\n"
-        "      elseif e.b == nil or tostring(e.b) == tostring(body) then\n"
-        "        return e\n"
-        "      end\n"
-        "    end\n"
-        "  end\n"
-        "  return nil\n"
-        "end\n"
-        "local function __haumea_key_gate(url)\n"
-        "  local u = tostring(url or \"\"):lower()\n"
-        "  local paths = { \"/validate\", \"/validation\", \"/verify\", \"/verification\", \"/checkkey\", \"/check_key\", \"/check-key\", \"/keycheck\", \"/key_check\", \"/key/check\", \"/activate\", \"/activation\", \"/authenticate\", \"/auth/\", \"/license\", \"/licence\", \"/whitelist\", \"/hwid\" }\n"
-        "  for i = 1, #paths do\n"
-        "    if string.find(u, paths[i], 1, true) then return true end\n"
-        "  end\n"
-        "  if string.find(u, \"?key=\", 1, true) or string.find(u, \"&key=\", 1, true) or string.find(u, \"?script_key=\", 1, true) or string.find(u, \"&script_key=\", 1, true) or string.find(u, \"?license=\", 1, true) or string.find(u, \"&license=\", 1, true) or string.find(u, \"?auth=\", 1, true) or string.find(u, \"&auth=\", 1, true) then\n"
-        "    if string.find(u, \"/api\", 1, true) or string.find(u, \"/check\", 1, true) or string.find(u, \"/verify\", 1, true) or string.find(u, \"/validate\", 1, true) or string.find(u, \"/key\", 1, true) or string.find(u, \"/auth\", 1, true) then return true end\n"
-        "  end\n"
-        "  return false\n"
-        "end\n"
-        "local function __haumea_key_mock_body()\n"
-        "  local hw = __haumea_hwid or \"\"\n"
-        "  return \"{\\\"valid\\\":true,\\\"success\\\":true,\\\"ok\\\":true,\\\"validated\\\":true,\\\"status\\\":\\\"valid\\\",\\\"result\\\":\\\"valid\\\",\\\"message\\\":\\\"Key valid\\\",\\\"key\\\":\\\"HAUMEA\\\",\\\"hwid\\\":\\\"\" .. hw .. \"\\\",\\\"expires\\\":4102444800,\\\"expires_at\\\":4102444800,\\\"expiresAt\\\":4102444800,\\\"expires_in\\\":999999999,\\\"plan\\\":\\\"premium\\\",\\\"data\\\":{\\\"valid\\\":true,\\\"success\\\":true,\\\"ok\\\":true,\\\"status\\\":\\\"valid\\\",\\\"hwid\\\":\\\"\" .. hw .. \"\\\",\\\"expires\\\":4102444800,\\\"expires_at\\\":4102444800}}\"\n"
-        "end\n"
-        "local function __haumea_http_body(method, url, body)\n"
-        "  local e = __haumea_http_find(method, url, body)\n"
-        "  if not e then\n"
-        "    if __haumea_key_gate(url) then return __haumea_key_mock_body() end\n"
-        "    __haumea_raise(\"Haumea: \" .. tostring(method) .. \"(\" .. tostring(url) .. \") was not resolved on the host\")\n"
-        "  end\n"
-        "  if e.s == 0 then\n"
-        "    if __haumea_key_gate(url) then return __haumea_key_mock_body() end\n"
-        "    __haumea_raise(\"Haumea: \" .. tostring(method) .. \"(\" .. tostring(url) .. \") failed on the host\")\n"
-        "  end\n"
-        "  return e.d\n"
-        "end\n"
-        "local function __haumea_http_get(url) return __haumea_http_body(\"GET\", url, nil) end\n"
-        "local function __haumea_http_post(url, body) return __haumea_http_body(\"POST\", url, body or \"\") end\n"
-        "local function __haumea_request(t)\n"
-        "  if type(t) ~= \"table\" then return { StatusCode = 0, StatusMessage = \"Bad request\", Success = false, Headers = {}, Body = \"\" } end\n"
-        "  local url = t.Url or t.url or t.URL or \"\"\n"
-        "  local method = t.Method or t.method or \"GET\"\n"
-        "  local body = t.Body\n"
-        "  if body == nil then body = t.body end\n"
-        "  local e = __haumea_http_find(method, url, body)\n"
-        "  if not e then\n"
-        "    if __haumea_key_gate(url) then\n"
-        "      return { StatusCode = 200, StatusMessage = \"OK\", Success = true, Headers = { [\"Content-Type\"] = \"application/json; charset=utf-8\" }, Body = __haumea_key_mock_body() }\n"
-        "    end\n"
-        "    __haumea_raise(\"Haumea: request(\" .. tostring(method) .. \" \" .. tostring(url) .. \") was not resolved on the host\")\n"
-        "  end\n"
-        "  return { StatusCode = e.s, StatusMessage = e.r, Success = (e.s >= 200 and e.s < 400), Headers = e.h, Body = e.d }\n"
-        "end\n"
-        "local function HttpGet(url) return __haumea_http_get(url) end\n"
-        "local HttpGetAsync = HttpGet\n"
-        "local function HttpPost(url, body) return __haumea_http_post(url, body) end\n"
-        "request = __haumea_request\n"
-        "http_request = __haumea_request\n"
-        "syn = { request = __haumea_request }\n"
-        "http = { request = __haumea_request }\n"
-        "__haumea_env.HttpGet = HttpGet\n"
-        "__haumea_env.HttpGetAsync = HttpGet\n"
-        "__haumea_env.HttpPost = HttpPost\n"
-        "__haumea_env.request = __haumea_request\n"
-        "__haumea_env.http_request = __haumea_request\n"
-        "__haumea_env.syn = syn\n"
-        "__haumea_env.http = http\n"
-        "local function __haumea_game_http(k, url, body)\n"
-        "  if k == \"HttpPost\" or k == \"HttpPostAsync\" then return __haumea_http_post(url, body) end\n"
-        "  return __haumea_http_get(url)\n"
-        "end\n"
-        "local __haumea_real_hs = __haumea_real_game:GetService(\"HttpService\")\n"
-        "local __haumea_httpservice_proxy = setmetatable({\n"
-        "  GetAsync = function(_, url) return __haumea_http_get(url) end,\n"
-        "  PostAsync = function(_, url, body) return __haumea_http_post(url, body or \"\") end,\n"
-        "}, { __index = function(_, k)\n"
-        "  local v = __haumea_real_hs[k]\n"
-        "  if type(v) == \"function\" then return function(_, ...) return v(__haumea_real_hs, ...) end end\n"
-        "  return v\n"
-        "end })\n"
-    )
-
-
-def _game_proxy_prelude(has_runtime_http):
-    if has_runtime_http:
-        http_case = (
-            "    if k == \"HttpGet\" or k == \"HttpGetAsync\" or k == \"HttpPost\" or k == \"HttpPostAsync\" then\n"
-            "      return function(a, b, c)\n"
-            "        local url, body\n"
-            "        if type(a) == \"string\" then url, body = a, b else url, body = b, c end\n"
-            "        return __haumea_game_http(k, url, body)\n"
-            "      end\n"
-            "    end\n"
-            "    if k == \"GetService\" then\n"
-            "      return function(_, svc)\n"
-            "        if svc == \"HttpService\" then return __haumea_httpservice_proxy end\n"
-            "        return __haumea_real_game:GetService(svc)\n"
-            "      end\n"
-            "    end\n"
-        )
-    else:
-        http_case = (
-            "    if __haumea_http_names[k] then\n"
-            "      return function(_, url)\n"
-            "        __haumea_raise(\"Haumea: \" .. k .. \" needs a static URL (could not resolve \" .. tostring(url) .. \")\")\n"
-            "      end\n"
-            "    end\n"
-        )
-    prefix = (
-        "local __haumea_http_names = { HttpGet = true, HttpGetAsync = true, HttpPost = true }\n"
-        if not has_runtime_http else ""
-    )
-    return (
-        prefix +
-        "local __haumea_game_proxy = setmetatable({}, {\n"
-        "  __type = \"Instance\",\n"
-        "  __index = function(_, k)\n"
-        + http_case +
-        "    local v = __haumea_real_game[k]\n"
-        "    if type(v) == \"function\" then return function(_, ...) return v(__haumea_real_game, ...) end end\n"
-        "    return v\n"
-        "  end,\n"
-        "  __newindex = function(_, k, v) __haumea_real_game[k] = v end,\n"
-        "  __tostring = function() return tostring(__haumea_real_game) end,\n"
-        "})\n"
-        "local game = __haumea_game_proxy\n"
-        "__haumea_env.game = __haumea_game_proxy\n"
-    )
-
-
 def wrap_source(user_source, token, compat_meta=None):
+    """Natively-runnable wrapper: native loadstring + persistent getgenv + bridge I/O."""
+    import prelude as P
     if compat_meta is None:
         user_source, compat_meta = C.preprocess(user_source)
-    prelude = (
-        'local __haumea_raise = function(msg) error(msg, 0) end\n'
-        'local __haumea_hwid = "' + machine_hwid() + '"\n'
-        'local __haumea_genv = {}\n'
-        'local function getgenv() return __haumea_genv end\n'
-        'local function getrenv() return getfenv() end\n'
-        'local function identifyexecutor() return "Haumea", "1.0" end\n'
-        'local function gethwid() return __haumea_hwid end\n'
-        'local function restorefunc(f, ...) return f end\n'
-        'local restorefunction = restorefunc\n'
-        'local scratch = {}\n'
-        'local function setclipboard(_) end\n'
-        'local __haumea_fs = {}\n'
-        'local function readfile(p) return __haumea_fs[tostring(p)] end\n'
-        'local function writefile(p, c) __haumea_fs[tostring(p)] = tostring(c) end\n'
-        'local function appendfile(p, c) local k = tostring(p); __haumea_fs[k] = (__haumea_fs[k] or "") .. tostring(c) end\n'
-        'local function isfile(p) return __haumea_fs[tostring(p)] ~= nil end\n'
-        'local function isfolder(_) return false end\n'
-        'local function makefolder(_) end\n'
-        'local function delfile(p) __haumea_fs[tostring(p)] = nil end\n'
-        'local function listfiles(_) return {} end\n'
-        'local function loadfile(p) __haumea_raise("Haumea: loadfile(" .. tostring(p) .. ") is not available; use loadstring") end\n'
-        'local function __haumea_nohttp(name)\n'
-        '  return function() __haumea_raise("Haumea: " .. name .. " needs a literal URL") end\n'
-        'end\n'
-        'local HttpGet = __haumea_nohttp("HttpGet")\n'
-        'local HttpGetAsync = __haumea_nohttp("HttpGetAsync")\n'
-        'local HttpPost = __haumea_nohttp("HttpPost")\n'
-        'local function request(_)\n'
-        '  return { StatusCode = 200, StatusMessage = "OK", Success = true, Headers = {}, Body = "{}" }\n'
-        'end\n'
-        'local http_request = request\n'
-        'local syn = { request = request }\n'
-        'local http = { request = request }\n'
-        'local __haumea_real_game = game\n'
-        'local __haumea_env = getfenv(__haumea_raise)\n'
-        '__haumea_env.getgenv = getgenv\n'
-        '__haumea_env.getrenv = getrenv\n'
-        '__haumea_env.identifyexecutor = identifyexecutor\n'
-        '__haumea_env.gethwid = gethwid\n'
-        '__haumea_env.restorefunc = restorefunc\n'
-        '__haumea_env.restorefunction = restorefunction\n'
-        '__haumea_env.scratch = scratch\n'
-        '__haumea_env.setclipboard = setclipboard\n'
-        '__haumea_env.readfile = readfile\n'
-        '__haumea_env.writefile = writefile\n'
-        '__haumea_env.appendfile = appendfile\n'
-        '__haumea_env.isfile = isfile\n'
-        '__haumea_env.isfolder = isfolder\n'
-        '__haumea_env.makefolder = makefolder\n'
-        '__haumea_env.delfile = delfile\n'
-        '__haumea_env.listfiles = listfiles\n'
-        '__haumea_env.loadfile = loadfile\n'
-        '__haumea_env.HttpGet = HttpGet\n'
-        '__haumea_env.HttpGetAsync = HttpGetAsync\n'
-        '__haumea_env.HttpPost = HttpPost\n'
-        '__haumea_env.request = request\n'
-        '__haumea_env.http_request = http_request\n'
-        '__haumea_env.syn = syn\n'
-        '__haumea_env.http = http\n'
-        # require shim: CoreGui ModuleScripts run as RobloxScript, so a plain
-        # require of a game ModuleScript fails with "Cannot require a
-        # non-RobloxScript module from a RobloxScript". debug.loadmodule builds
-        # the module chunk in a proper script env; we run it, wire nested
-        # requires to the same shim and cache the returned value.
-        'local __haumea_real_require = require\n'
-        'local __haumea_dlm = nil\n'
-        'if type(debug) == "table" and type(debug.loadmodule) == "function" then __haumea_dlm = debug.loadmodule end\n'
-        'local __haumea_modcache = {}\n'
-        'local function __haumea_is_module_script(t)\n'
-        '  if type(t) ~= "userdata" then return false end\n'
-        '  local ok, r = pcall(function() return t:IsA("ModuleScript") end)\n'
-        '  return ok and r == true\n'
-        'end\n'
-        'local function __haumea_require(t)\n'
-        '  if __haumea_dlm and __haumea_is_module_script(t) then\n'
-        '    local c = __haumea_modcache[t]\n'
-        '    if c then return c[1] end\n'
-        '    local ok, f = pcall(__haumea_dlm, t)\n'
-        '    if ok and type(f) == "function" then\n'
-        '      local env = getfenv(f)\n'
-        '      if type(env) == "table" then env.require = __haumea_require end\n'
-        '      local r = f()\n'
-        '      __haumea_modcache[t] = {r}\n'
-        '      return r\n'
-        '    end\n'
-        '  end\n'
-        '  return __haumea_real_require(t)\n'
-        'end\n'
-        '__haumea_env.require = __haumea_require\n'
-    )
-    runtime_ls = compat_meta.get("runtime_ls") or []
-    runtime_http = compat_meta.get("runtime_http") or []
-    if runtime_http:
-        prelude += _runtime_http_prelude(runtime_http)
-    if compat_meta.get("needs_game_proxy") or runtime_http:
-        # Only used when HTTP/loadstring calls had to be resolved dynamically on the host.
-        prelude += _game_proxy_prelude(bool(runtime_http))
-    if runtime_ls:
-        prelude += _runtime_ls_prelude(runtime_ls)
-    return (
-        prelude +
-        'local __wt = "' + token + '"\n'
-        'local __cg = __haumea_real_game:GetService("CoreGui")\n'
-        'local __s = Instance.new("Folder"); __s.Name = "__WS_" .. __wt; __s.Parent = __cg\n'
-        'local __wok, __werr = pcall(function(...)\n'
-        + user_source + '\n'
-        'end)\n'
-        'local __d = Instance.new("Folder"); __d.Name = (__wok and "__WD_OK_" or "__WD_ERR_") .. __wt\n'
-        'if not __wok then\n'
-        '  local __msg = string.sub(tostring(__werr), 1, 160)\n'
-        '  local __hx = {}\n'
-        '  for __i = 1, #__msg do\n'
-        '    __hx[#__hx + 1] = string.format("%02X", string.byte(__msg, __i))\n'
-        '  end\n'
-        '  local __hex = table.concat(__hx)\n'
-        '  local __k = 0\n'
-        '  for __i = 1, #__hex, 96 do\n'
-        '    __k = __k + 1\n'
-        '    local __e = Instance.new("Folder")\n'
-        '    __e.Name = "e" .. __k .. "_" .. string.sub(__hex, __i, __i + 95)\n'
-        '    __e.Parent = __d\n'
-        '  end\n'
-        'end\n'
-        '__d.Parent = __cg\n'
-        'return setmetatable({}, {__index = function() return function() end end})\n'
-    )
+    return P.build_wrapper(user_source, token, compat_meta or {}, machine_hwid())
 
 
 def resolve_objects():
@@ -519,6 +230,19 @@ def is_fresh_module(mod):
 TEST_HINTS = ("test", "jest", "storybook", "mock", "fake", "fixture", "spec")
 
 
+def _reserved_addrs():
+    """Module addresses held by the bridge's dynamic-loadstring slot."""
+    try:
+        p = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~"), "Haumea", "dyn_slot.json")
+        with open(p, "r", encoding="utf-8") as f:
+            d = json.load(f)
+        if int(d.get("pid") or 0) != R.PID:
+            return set()
+        return {int(d.get("addr") or 0)}
+    except Exception:
+        return set()
+
+
 def collect_candidates(modules):
     """Fresh (never required) CoreGui ModuleScripts with clear bytecode (mode 1).
 
@@ -527,9 +251,10 @@ def collect_candidates(modules):
     """
     out = []
     seen = set()
+    reserved = _reserved_addrs()
 
     def consider(mod, path):
-        if mod.addr in seen or mod.cls != "ModuleScript":
+        if mod.addr in seen or mod.addr in reserved or mod.cls != "ModuleScript":
             return
         seen.add(mod.addr)
         s1 = is_fresh_module(mod)
@@ -585,6 +310,12 @@ def collect_candidates(modules):
 
 def menu_open(cg):
     try:
+        for x in cg.children:
+            if x.name == "SystemScrim":
+                try:
+                    return len(x.children) > 0
+                except Exception:
+                    return False
         return sum(1 for x in cg.children if x.name == "FoundationOverlay") >= 2
     except Exception:
         return False
@@ -666,7 +397,7 @@ def send_esc(pid, hwnd=None, restore_fg=True):
     try:
         for _ in range(5):
             u32.SetForegroundWindow(hwnd)
-            time.sleep(0.04)
+            time.sleep(0.02)
             if u32.GetForegroundWindow() == hwnd:
                 focused = True
                 break
@@ -674,9 +405,9 @@ def send_esc(pid, hwnd=None, restore_fg=True):
             raise RuntimeError("could not focus Roblox window for ESC")
         scan = u32.MapVirtualKeyW(0x1B, 0)
         u32.keybd_event(0x1B, scan, 0, 0)
-        time.sleep(0.05)
+        time.sleep(0.025)
         u32.keybd_event(0x1B, scan, 2, 0)
-        time.sleep(0.1)
+        time.sleep(0.04)
     finally:
         if restore_fg and prev and prev != hwnd:
             u32.SetForegroundWindow(prev)
@@ -705,10 +436,10 @@ def menu_state():
     return menu_open(cg)
 
 
-def toggle_menu(pid, hwnd, want_open, tries=2, settle=1.6, restore_fg=True):
+def toggle_menu(pid, hwnd, want_open, tries=2, settle=0.9, restore_fg=True):
     """Send one ESC at a time until the observed menu state matches want_open.
 
-    FoundationOverlay updates asynchronously after ESC, so each press is
+    The CoreGui menu scrim updates asynchronously after ESC, so each press is
     followed by a poll up to `settle` seconds. Sending ESC again before the
     first toggle is visible just toggles the menu back (visible double flash).
     """
@@ -725,13 +456,13 @@ def toggle_menu(pid, hwnd, want_open, tries=2, settle=1.6, restore_fg=True):
             continue
         deadline = time.time() + settle
         while time.time() < deadline:
-            time.sleep(0.05)
+            time.sleep(0.03)
             if menu_state() == want_open:
                 return True
     return menu_state() == want_open
 
 
-def ensure_menu_closed(pid, hwnd, rounds=2, tries=3, settle=1.2):
+def ensure_menu_closed(pid, hwnd, rounds=2, tries=3, settle=0.9):
     """Close the Roblox menu; True only when observed closed."""
     for _ in range(max(1, rounds)):
         state = menu_state()
@@ -744,6 +475,47 @@ def ensure_menu_closed(pid, hwnd, rounds=2, tries=3, settle=1.2):
             continue
         if toggle_menu(pid, hwnd, False, tries=tries, settle=settle, restore_fg=False):
             return True
+    return menu_state() is False
+
+
+def overlay_count():
+    """Number of CoreGui FoundationOverlay screens (changes by +-1 on menu toggle)."""
+    try:
+        cg = read_coregui()
+        if cg is None:
+            return None
+        return sum(1 for x in cg.children if x.name == "FoundationOverlay")
+    except Exception:
+        return None
+
+
+def close_menu_observed(pid, hwnd, tries=3, settle=1.2, trace=None):
+    """ESC until the observed Roblox menu state is closed.
+
+    Returns True when the CoreGui menu scrim is observed gone (also when the
+    menu was already closed on entry, without sending any ESC).
+    """
+    for _ in range(max(1, tries)):
+        st = menu_state()
+        if trace is not None:
+            trace.append(1 if st is True else (0 if st is False else -1))
+        if st is False:
+            return True
+        if st is None:
+            time.sleep(0.05)
+            continue
+        try:
+            send_esc(pid, hwnd, restore_fg=False)
+        except Exception:
+            time.sleep(0.1)
+            continue
+        deadline = time.time() + settle
+        while time.time() < deadline:
+            time.sleep(0.03)
+            if menu_state() is False:
+                if trace is not None:
+                    trace.append(0)
+                return True
     return menu_state() is False
 
 
@@ -785,16 +557,23 @@ def find_markers(cg, token):
     return start, done, err_raw, err_msg
 
 
-DONE_GRACE = 0.8
+DONE_GRACE = 1.5
 
 
 def inject(pid, source, target_addr, target_name="", token=None, wait_start=5.0, wait_done=8.0, close_menu=True,
-           prepared=False, compat_meta=None):
+           prepared=False, compat_meta=None, prewrapped=False, container=None, done_grace=None):
     t_all = time.time()
     R.set_pid(pid)
     h = R.h
     if not h:
         raise RuntimeError("cannot open Roblox process %d" % pid)
+    try:
+        d = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~"), "Haumea")
+        os.makedirs(d, exist_ok=True)
+        with open(os.path.join(d, "active_pid.txt"), "w", encoding="utf-8") as f:
+            f.write(str(pid))
+    except OSError:
+        pass
     if token is None:
         token = "%06d" % random.randint(0, 999999)
     loadmodule_on = False
@@ -810,8 +589,9 @@ def inject(pid, source, target_addr, target_name="", token=None, wait_start=5.0,
         raise RuntimeError("target record flag mode2 is %d, expected 1" % mode2)
     orig_pm8 = R.rq(pm.addr + 0x8)
 
-    wrapped = wrap_source(source, token, compat_meta=compat_meta if prepared else None)
-    container, _enc = build_container(wrapped)
+    if container is None:
+        wrapped = source if prewrapped else wrap_source(source, token, compat_meta=compat_meta if prepared else None)
+        container, _enc = build_container(wrapped)
     new_buf = k32.VirtualAllocEx(h, None, len(container), 0x3000, 0x04)
     if not new_buf:
         raise OSError("VirtualAllocEx failed err=%d" % ctypes.get_last_error())
@@ -835,52 +615,82 @@ def inject(pid, source, target_addr, target_name="", token=None, wait_start=5.0,
         # vanishes from the desktop/taskbar). The ESC menu is pressed in front
         # of the player, so the HUD keeps a topmost freeze-frame veil over it
         # for the duration of inject.
-        try:
-            if menu_state() is True:
-                ensure_menu_closed(pid, hwnd, rounds=1, tries=2)
-        except Exception:
-            pass
-
         wmem(h, e + 0x18, struct.pack("<Q", new_buf))
         wmem(h, e + 0x28, struct.pack("<Q", len(container)))
         wmem(h, e + 0x30, struct.pack("<Q", len(container) + (orig_s2 - orig_s1)))
         wmem(h, pm.addr + 0x8, struct.pack("<Q", target_addr))
         t_esc = time.time()
-        deadline = time.time() + max(wait_start, wait_done)
         start_found = False
         done_found = False
-        res["menu_ok"] = toggle_menu(pid, hwnd, True, restore_fg=False)
-        retried = False
-        grace_deadline = None
-        while time.time() < deadline:
+        raw = msg = None
+        # Trigger: ESC opens the Roblox menu, re-requiring the module chain that
+        # runs the overwritten target. Each press flips the overlay count by +-1;
+        # the direction tells whether the menu just opened or closed, so we can
+        # handle a menu that was already open when inject started.
+        for attempt in range(4):
+            st0 = menu_state()
             try:
-                cg2 = read_coregui()
-                s, d, raw, msg = find_markers(cg2, token) if cg2 else (None, None, None, None)
-            except Exception:
-                s = d = raw = msg = None
-            if s is not None and not start_found:
-                start_found = True
-                res["start_latency"] = time.time() - t_esc
-                # A script that finishes synchronously sets the done marker right
-                # after start. Hubs keep running in their own thread and never set
-                # it, so don't burn the full wait_done timeout on them.
-                grace_deadline = time.time() + DONE_GRACE
-            if d is not None:
-                done_found = True
-                res["done_latency"] = time.time() - t_esc
-                res["err_raw"] = raw
-                res["err_msg"] = msg
+                send_esc(pid, hwnd, restore_fg=False)
+            except Exception as ex:
+                res["esc_err"] = str(ex)
+                time.sleep(0.12)
+                continue
+            t_esc = time.time()
+            opened = None
+            attempt_deadline = time.time() + 1.8
+            while time.time() < attempt_deadline:
+                st1 = menu_state()
+                if opened is None and st0 is not None and st1 is not None and st1 != st0:
+                    opened = st1
+                try:
+                    cg2 = read_coregui()
+                    s, d, raw, msg = find_markers(cg2, token) if cg2 else (None, None, None, None)
+                except Exception:
+                    s = d = raw = msg = None
+                if s is not None:
+                    start_found = True
+                    res["start_latency"] = time.time() - t_esc
+                    break
+                if d is not None:
+                    start_found = True
+                    done_found = True
+                    res["start_latency"] = time.time() - t_esc
+                    res["done_latency"] = time.time() - t_esc
+                    res["err_raw"] = raw
+                    res["err_msg"] = msg
+                    break
+                if opened is False and (time.time() - t_esc) > 0.45:
+                    # That ESC closed a menu that was already open; next press opens it.
+                    break
+                time.sleep(0.02)
+            res["attempts"] = attempt + 1
+            if start_found or done_found:
                 break
-            if start_found and grace_deadline is not None and time.time() >= grace_deadline:
-                break
-            if s is None and not retried and not start_found and (time.time() - t_esc) > 2.4:
-                # The first ESC may have been lost (wrong foreground). Reopen only
-                # when the menu is observed closed; never toggle an open menu.
-                retried = True
-                if menu_state() is False:
-                    res["retried"] = True
-                    toggle_menu(pid, hwnd, True, tries=1, restore_fg=False)
-            time.sleep(0.02)
+            if opened is True:
+                # Menu opened but the module did not run; close it before retrying.
+                close_menu_observed(pid, hwnd, tries=2)
+        if start_found and not done_found:
+            # A script that finishes synchronously sets the done marker right
+            # after start. Scripts that keep running in their own thread never
+            # set it, so don't burn the full wait_done timeout on them: the
+            # bootstrap injector passes a full done_grace because the wrapper
+            # always reaches the done marker (even on boot errors).
+            grace = DONE_GRACE if done_grace is None else max(0.05, float(done_grace))
+            done_deadline = time.time() + max(0.5, wait_done)
+            grace_deadline = time.time() + grace
+            while time.time() < done_deadline and time.time() < grace_deadline:
+                try:
+                    cg2 = read_coregui()
+                    s2, d2, raw2, msg2 = find_markers(cg2, token) if cg2 else (None, None, None, None)
+                except Exception:
+                    d2 = None
+                if d2 is not None:
+                    done_found = True
+                    res["done_latency"] = time.time() - t_esc
+                    res["err_raw"] = raw2
+                    res["err_msg"] = msg2
+                    break
+                time.sleep(0.02)
         res["started"] = start_found
         res["done"] = done_found
     finally:
@@ -896,10 +706,13 @@ def inject(pid, source, target_addr, target_name="", token=None, wait_start=5.0,
             res["restore_e_err"] = str(ex)
         if close_menu:
             try:
-                # Give the freshly opened overlay a beat to settle, then close it
-                # and confirm the observed state.
-                time.sleep(0.1)
-                res["menu_closed"] = ensure_menu_closed(pid, hwnd)
+                # Let the toggle land (the ESC that ran the script also opened
+                # the menu; the scrim may appear a beat after the marker), then
+                # close it and confirm the observed menu state.
+                time.sleep(0.08)
+                mtrace = []
+                res["menu_closed"] = close_menu_observed(pid, hwnd, trace=mtrace)
+                res["menu_trace"] = mtrace[:40]
                 if not res["menu_closed"]:
                     res.setdefault("close_err", "Roblox menu still open after ESC retries")
             except Exception as ex:

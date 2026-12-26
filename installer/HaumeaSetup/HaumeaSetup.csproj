@@ -30,4 +30,9 @@
     <Resource Include="Assets\haumea.png" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- Built from loader/build.ps1 at the repository root before publishing the installer. -->
+    <EmbeddedResource Include="..\..\HaumeaLoader.exe" LogicalName="HaumeaLoader.exe" />
+  </ItemGroup>
+
 </Project>

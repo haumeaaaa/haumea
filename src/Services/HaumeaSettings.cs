@@ -18,6 +18,25 @@ public sealed class HaumeaSettings
     public string AutoExecuteScript { get; set; } = "";
     public string MultiPlaceId { get; set; } = "920587237";
 
+    // Flux-style appearance and workspace options (shared with loader/KeyForge via theme.json)
+    public string Theme { get; set; } = "light";
+    public string AccentColour { get; set; } = "white";
+    public string MenuKey { get; set; } = "Insert";
+    public double UiScale { get; set; } = 100;
+    public string Language { get; set; } = "English";
+    public bool Animations { get; set; } = true;
+    public bool Watermark { get; set; }
+    public bool Notifications { get; set; } = true;
+    public bool UnlockFps { get; set; }
+    public bool AutoAttach { get; set; }
+    public bool ConfirmClear { get; set; } = true;
+    public double Dim { get; set; } = 50;
+    public bool FrostedPanels { get; set; } = true;
+    public double EditorFontSize { get; set; } = 12;
+    public bool WrapLongLines { get; set; }
+    public string UiFontFamily { get; set; } = "Segoe UI";
+    public string CodeFontFamily { get; set; } = "Consolas";
+
     public double ClampAutoInterval()
     {
         if (double.IsNaN(AutoExecuteIntervalSeconds) || double.IsInfinity(AutoExecuteIntervalSeconds))
